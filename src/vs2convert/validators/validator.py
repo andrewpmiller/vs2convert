@@ -174,13 +174,18 @@ def _has_output_pattern(content: str) -> bool:
     return False
 
 
+_ASPECT_RE = re.compile(
+    r'resolution\.(?:x|y|xy)\s*/\s*resolution\.(?:x|y|xy)'
+    r'|resolution\s*/\s*resolution\.y')
+
+
 def _has_coordinate_setup(content: str) -> bool:
     """Check for coordinate setup (aspect ratio, pan)."""
     if 'aspect' in content and 'div' in content:
         return True
     if 'uv =' in content:
         return True
-    return False
+    return bool(_ASPECT_RE.search(content))
 
 
 def _has_manifest(content: str) -> bool:
