@@ -990,6 +990,14 @@ class HardGateTests(unittest.TestCase):
             convert(ISF_IMPORTED, 'ISF', 'probe')
         self.assertIn('IMPORTED', str(ctx2.exception))
 
+    def test_texture2d_in_comment_only_converts(self):
+        """A comment naming texture2D is not a texture call (gates.py allows)."""
+        src = ('/*{"INPUTS": [{"NAME": "Zoom", "TYPE": "float", "DEFAULT": 0.5,'
+               ' "MIN": 0.0, "MAX": 1.0}]}*/\n'
+               '// original used texture2D(tex, uv) here\n'
+               'void main() { gl_FragColor = vec4(Zoom); }\n')
+        self.assertTrue(convert(src, 'ISF', 'probe')['frag'])
+
     def test_hlsl_rejected(self):
         with self.assertRaises(ConversionError):
             convert('void main(){ float x = frac(1.0); }', 'PlainGLSL', 'p')

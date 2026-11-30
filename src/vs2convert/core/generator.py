@@ -852,7 +852,7 @@ def _convert_isf(source: str, report: dict, meta: dict = None) -> tuple:
 
     # Non-ISF GLSL texture calls. Genuinely unrepresentable: these imply a
     # multi-pass merge, which VS-2 does not have.
-    if re.search(r'\btexture2D\s*\(|\btex2D\s*\(', source):
+    if re.search(r'\btexture2D\s*\(|\btex2D\s*\(', code_only(source)):
         raise ConversionError(
             "bundled texture input (texture2D/tex2D): hard gate; convert by "
             "hand", gate='glsl-texture2d')
