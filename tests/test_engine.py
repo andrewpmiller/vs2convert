@@ -1136,6 +1136,67 @@ class UnverifiedMarkerTests(unittest.TestCase):
         self.assertTrue(check['passed'], check['errors'])
 
 
+class EngineVarBudgetTests(unittest.TestCase):
+    """A VS-2 engine variable is not a parameter.
+
+    The budget is seven manifest entries. Without a JSON manifest the count
+    fell back to every `uniform` line, so a GLSLSandbox source with 6 knobs
+    plus `uniform float time;` and `uniform vec2 resolution;` declined at
+    "8 (max 7)" - a count of declarations, not of knobs.
+    """
+
+    @staticmethod
+    def _source(knobs):
+        decls = ''.join('uniform float %s;\n' % k for k in knobs)
+        decls += ('uniform float time;\n'
+                  'uniform vec2 resolution;\n'
+                  'uniform sampler2D imageTex;\n')
+        total = ' + '.join(knobs) if knobs else '0.0'
+        return (decls +
+                'void main() {\n'
+                '    vec2 uv = gl_FragCoord.xy / resolution.xy;\n'
+                '    gl_FragColor = vec4(vec3(%s) * time * texture(imageTex, uv).r, 1.0);\n'
+                '}\n' % total)
+
+    def _params(self, knobs):
+        from vs2convert.api import convert as api_convert
+        r = api_convert(self._source(knobs))
+        self.assertTrue(r.ok, r.rejections)
+        return [p['name'] for p in r.manifest['parameters']]
+
+    def test_six_knobs_plus_engine_uniforms_convert(self):
+        names = self._params('abcdef')
+        self.assertEqual(names, list('abcdef'))
+        for engine in ('time', 'resolution', 'imageTex'):
+            self.assertNotIn(engine, names)
+
+    def test_seven_knobs_plus_engine_uniforms_convert(self):
+        self.assertEqual(len(self._params('abcdefg')), 7)
+
+    def test_eight_knobs_still_decline(self):
+        from vs2convert.core.detector import check_suitability
+        verdict = check_suitability(self._source('abcdefgh'))
+        self.assertIn('too-many-parameters', verdict['error_gates'])
+        self.assertTrue(any('8 (max 7)' in e for e in verdict['errors']),
+                        verdict['errors'])
+
+    def test_redeclaration_fires_on_its_own_gate_not_the_budget(self):
+        """The two checks read the same names; prove they did not merge."""
+        from vs2convert.core.detector import check_suitability
+        verdict = check_suitability('vec2 resolution;\n'
+                                    + self._source('abcdef'))
+        self.assertIn('engine-var-redeclaration', verdict['error_gates'])
+        self.assertNotIn('too-many-parameters', verdict['error_gates'])
+
+    def test_detector_and_validator_share_one_list(self):
+        """One list, imported in both places - a name added once applies
+        twice. A pasted second copy fails this identity check."""
+        from vs2convert.core import textutil, detector
+        from vs2convert.validators import validator
+        self.assertIs(detector.ENGINE_VARS, textutil.ENGINE_VARS)
+        self.assertIs(validator.ENGINE_VARS, textutil.ENGINE_VARS)
+
+
 class MouseBudgetTests(unittest.TestCase):
     """Over-budget iMouse axis drop (generator._convert_shadertoy)."""
 

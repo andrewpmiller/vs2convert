@@ -7,7 +7,7 @@ Bundled rules from validation-checklist.md and golden examples.
 import json
 import re
 
-from ..core.textutil import code_only
+from ..core.textutil import code_only, ENGINE_VARS, ENGINE_VAR_RE
 
 
 def run_validation(content: str, shader_name: str) -> dict:
@@ -93,11 +93,8 @@ def _has_hlsl_leftovers(content: str) -> bool:
 
 def _has_engine_var_redecl(content: str) -> bool:
     """Check for engine variable redeclaration."""
-    engine_vars = ['resolution', 'time', 'texCoord', 'color', 'alpha', 'imageTex', 'imageResolution', 'fftTex']
-    engine_var_re = re.compile(r'^(float|vec2|vec3|vec4|int|mat2|mat3|sampler2D)\s+(' + '|'.join(engine_vars) + r')\b')
-    
     for line in content.split('\n'):
-        if line and not line[0].isspace() and engine_var_re.match(line):
+        if line and not line[0].isspace() and ENGINE_VAR_RE.match(line):
             return True
     return False
 

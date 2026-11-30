@@ -22,7 +22,7 @@ import json
 import uuid as _uuid
 
 from .gates import NON_FORCEABLE
-from .textutil import code_only
+from .textutil import code_only, ENGINE_VARS
 
 MAX_PARAMS = 7
 SPEED_KEYWORDS = ('speed', 'rate', 'frequency', 'freq')
@@ -31,12 +31,12 @@ SPEED_KEYWORDS = ('speed', 'rate', 'frequency', 'freq')
 # full paragraph; the file gets the fact and the subject.
 _UNVERIFIED_MARKER_MAX = 100
 
-ENGINE_VARS = {'resolution', 'time', 'texCoord', 'color', 'alpha',
-               'imageTex', 'imageResolution', 'fftTex'}
 GLSL_TYPES = ('float', 'vec2', 'vec3', 'vec4', 'int', 'bool',
               'mat2', 'mat3', 'mat4')
 
 MANIFEST_BLOCK_RE = re.compile(r'/\*(.*?)\*/', re.DOTALL)
+_UNIFORM_NAME_RE = re.compile(
+    r'uniform\s+(?:float|vec2|vec3|vec4|int|mat2|mat3)\s+(\w+)')
 UNIFORM_DECL_RE = re.compile(
     r'^[ \t]*uniform\b[^;]*;', re.MULTILINE | re.DOTALL)
 PRECISION_RE = re.compile(r'#ifdef\s+GL_ES')
@@ -790,6 +790,13 @@ def _convert_shadertoy(source: str, report: dict, meta: dict = None) -> tuple:
 def _convert_glslsandbox(source: str, report: dict, meta: dict = None) -> tuple:
     """uniform time/resolution/mouse style source."""
     body = _strip_uniforms(source)
+    # The declarations are stripped, so a non-engine uniform the body still
+    # reads must reach the manifest or the output names an undeclared
+    # identifier. shortcut: numeric types only; a sampler other than the
+    # engine's imageTex is not a knob and is not handled here.
+    _knobs = [{'name': _n, 'default': 0.5}
+              for _n in _UNIFORM_NAME_RE.findall(source)
+              if _n not in ENGINE_VARS]
     if re.search(r'\bsurfacePosition\b', body):
         body = re.sub(
             r'\bsurfacePosition\b',
@@ -809,7 +816,7 @@ def _convert_glslsandbox(source: str, report: dict, meta: dict = None) -> tuple:
     if not re.search(r'\bvoid\s+main\s*\(', body):
         raise ConversionError("no main() entry point found",
                               gate='missing-entry-point')
-    return body, pan_params
+    return body, _knobs + pan_params
 
 
 
