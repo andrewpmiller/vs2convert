@@ -19,6 +19,7 @@ from vs2convert.validators.validator import (
     _has_uniform_declarations,
     _has_engine_var_redecl,
     _has_custom_speed_params,
+    _has_coordinate_setup,
 )
 
 PACKAGE_DIR = os.path.dirname(os.path.abspath(vs2convert.__file__))
@@ -249,6 +250,36 @@ class SuitabilityGateTests(unittest.TestCase):
             r = check_suitability(src)
             self.assertEqual(r['suitable'], len(r['errors']) == 0,
                              'suitable/errors disagree for: %r' % src[:40])
+
+
+class CoordinateSetupTests(unittest.TestCase):
+    """The coordinate-setup warning must accept every spelling that appears in
+    the shipped corpus, and nothing that is not an aspect correction."""
+
+    REAL = [
+        'float div = resolution.y / resolution.x;',
+        'float ar = resolution.x / resolution.y;',
+        'uv.x *= resolution.x / resolution.y;',
+        'vec2 res = resolution.xy / resolution.y;',
+        'vec2 p = texCoord * 2.0 - 1.0; p *= resolution / resolution.y;',
+    ]
+
+    def test_real_spellings_are_recognised(self):
+        for src in self.REAL:
+            with self.subTest(src=src):
+                self.assertTrue(_has_coordinate_setup(src))
+
+    def test_self_division_is_not_an_aspect_correction(self):
+        """`resolution.x / resolution.x` cancels out; the old width-agnostic
+        pattern accepted it as a correction."""
+        for src in ['uv.x *= resolution.x / resolution.x;',
+                    'uv.y *= resolution.y / resolution.y;']:
+            with self.subTest(src=src):
+                self.assertFalse(_has_coordinate_setup(src))
+
+    def test_uncorrected_body_is_not_recognised(self):
+        self.assertFalse(_has_coordinate_setup(
+            'vec2 p = texCoord * 2.0 - 1.0;\nfragColor = vec4(p, 0.0, 1.0);'))
 
 
 if __name__ == '__main__':

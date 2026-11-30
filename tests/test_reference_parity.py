@@ -29,13 +29,15 @@ PAIRS = ['julia', 'waves', 'polyhedral']
 ASPECT = 'resolution.y / resolution.x'
 
 # A canvas-dimension ratio in EITHER order, or the vec2 form, is a real
-# aspect correction. Grepping for one spelling gave false mismatches:
-# rotating_circles corrects aspect as `resolution.x / resolution.y`, which the
-# narrow check read as "no correction" and reported as a converter
-# disagreement when the converter was faithfully preserving the source. The
-# question is "is the aspect corrected", not "is this exact string present".
+# aspect correction. Grepping for one spelling gave false mismatches: 10 of
+# the 72 shipped conversions correct aspect as `resolution.x / resolution.y`
+# (jellyphish, conjugoth, neon_lydian, ...), which the narrow check read as "no
+# correction" and reported as a converter disagreement when the converter was
+# faithfully preserving the source. The question is "is the aspect corrected",
+# not "is this exact string present".
 _ASPECT_RE = re.compile(
-    r'resolution\.(?:x|y|xy)\s*/\s*resolution\.(?:x|y|xy)')
+    r'resolution\.(x|y|xy)\s*/\s*resolution\.(?!\1\b)(?:x|y|xy)'
+    r'|resolution\s*/\s*resolution\.y')
 
 
 def _has_aspect(text):

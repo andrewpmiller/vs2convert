@@ -174,8 +174,12 @@ def _has_output_pattern(content: str) -> bool:
     return False
 
 
+# Every real spelling: both ratio orders (`resolution.x / resolution.y`, used by
+# 10 of the 72 shipped conversions), the `resolution.xy / resolution.y` vec2 form
+# (3d_grid, circle_tunnel), and `resolution / resolution.y`. The backreference
+# rejects self-division, e.g. `resolution.x / resolution.x`.
 _ASPECT_RE = re.compile(
-    r'resolution\.(?:x|y|xy)\s*/\s*resolution\.(?:x|y|xy)'
+    r'resolution\.(x|y|xy)\s*/\s*resolution\.(?!\1\b)(?:x|y|xy)'
     r'|resolution\s*/\s*resolution\.y')
 
 
