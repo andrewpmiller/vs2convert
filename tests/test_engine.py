@@ -109,8 +109,8 @@ class ConvertShadertoyTests(unittest.TestCase):
         result = convert(SHADERTOY, 'Shadertoy', 'probe')
         names = [p['name'] for p in result['params']]
         # `detail` is declared but the SHADERTOY body never reads it: the
-        # converter drops the dead knob and warns (conversion-guide.md
-        # rule 9: "A dead knob is a lie with a slider.").
+        # converter drops the dead parameter and warns (conversion-guide.md
+        # rule 9: "A dead parameter is a lie with a knob.").
         self.assertNotIn('detail', names)
         self.assertTrue(any("'detail'" in w and 'dropped' in w
                             for w in result['warnings']))
@@ -193,8 +193,8 @@ class ConvertIsfTests(unittest.TestCase):
     def test_source_alpha_control_is_reported_when_the_rewrite_kills_it(self):
         """VS-2 procedural transparency is the coloredPixels convention, so a
         source alpha argument cannot survive the output rewrite. The input
-        becomes a dead knob: it must be dropped AND the user told, because the
-        render loses the source's transparency control."""
+        becomes a dead parameter: it must be dropped AND the user told,
+        because the render loses the source's transparency control."""
         r = convert(
             '/*{"INPUTS": [{"NAME": "Transparency", "TYPE": "float",'
             ' "DEFAULT": 1.0, "MIN": 0, "MAX": 1}]}*/'
