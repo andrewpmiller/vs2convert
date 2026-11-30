@@ -51,6 +51,7 @@ NON_FORCEABLE = frozenset({
     'shadertoy-unrepresentable-channel',
     'isf-multiple-image-inputs',
     'too-many-parameters',
+    'missing-entry-point',
 })
 
 

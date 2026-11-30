@@ -200,6 +200,54 @@ class FlagTests(unittest.TestCase):
         self.assertIn('shadertoy-multi-channel', r.stdout)
         self.assertFalse(os.path.exists(os.path.join(self.dir, 'multi.frag')))
 
+    def test_force_refuses_a_source_with_no_entry_point(self):
+        """--force accepts a limitation, not the absence of a shader.
+
+        The fallback body has no entry point, so the output drew nothing: on
+        PlainGLSL it was written and reported `validated` with exit 0; on ISF
+        it died later in the validator with a misleading structural error.
+        Same refusal for every format, and the flag stays useful for gates
+        that a human really can accept (below).
+        """
+        cases = (
+            ('plain.fs', 'float k = Zoom;\n'),
+            ('nomain.fs', NO_ENTRY_ISF),
+            ('nomain.shadertoy',
+             'vec2 uv = gl_FragCoord.xy; float k = sin(iTime + uv.x);\n'),
+            ('nomain.glslsandbox',
+             'uniform float time;\nfloat k = sin(time);\n'),
+        )
+        for name, body in cases:
+            with self.subTest(name=name):
+                with open(os.path.join(self.dir, name), 'w') as f:
+                    f.write(body)
+                r = run(['--force', name], self.dir)
+                # Exit 1, not 3: this gate is raised at the convert stage,
+                # and cli.py maps every post-suitability decline to 1. The
+                # ticket's "exit 3" would need a second entry-point check in
+                # the suitability pass, which its own scope note rules out.
+                self.assertEqual(r.returncode, 1, name + r.stdout + r.stderr)
+                self.assertIn('missing-entry-point', r.stdout)
+                out = os.path.splitext(name)[0] + '.frag'
+                self.assertFalse(os.path.exists(os.path.join(self.dir, out)),
+                                 '%s was written' % out)
+
+    def test_force_still_overrides_a_forceable_gate(self):
+        """isf-parse-failure stays forceable: adding the entry point to
+        NON_FORCEABLE must not turn --force into a no-op."""
+        with open(os.path.join(self.dir, 'borked.fs'), 'w') as f:
+            f.write('/*{"INPUTS": [ broken }*/\n'
+                    'void main() { fragColor = vec4(0.5, 0.2, 0.7, 1.0); }\n')
+        r = run(['--force', 'borked.fs'], self.dir)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('FORCED past a hard conversion gate', r.stdout)
+        self.assertTrue(os.path.exists(os.path.join(self.dir, 'borked.frag')))
+
+    def test_force_with_a_real_entry_point_is_unchanged(self):
+        r = run(['--force', 'ok.fs'], self.dir)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue(os.path.exists(os.path.join(self.dir, 'ok.frag')))
+
     def test_verify_without_render_deps_fails_loudly(self):
         """--verify must never exit 0 when it could not run."""
         try:
@@ -498,14 +546,15 @@ class CliInnerPathTests(unittest.TestCase):
         body = unquote_plus(url)
         self.assertIn('vs2convert --force two.fs out.frag', body)
 
-    def test_forced_source_that_fails_validation_exits_1(self):
-        """--force only overrides suitability. An ISF with no main() falls
-        back to a body the validator rejects, so the run exits 1 and writes
-        nothing - a forced conversion must never be reported as a success."""
+    def test_forced_source_without_an_entry_point_is_declined(self):
+        """--force only overrides forceable gates. An ISF with no main()
+        cannot be made to draw anything, so the decline stands - it does not
+        fall through to the validator with a misleading structural error."""
         src = self._write('nomain.fs', NO_ENTRY_ISF)
         code, out = self._run(['--force', src])
         self.assertEqual(code, 1, out)
-        self.assertIn('structural-validation', out)
+        self.assertIn('convert/missing-entry-point', out)
+        self.assertNotIn('structural-validation', out)
         self.assertFalse(os.path.exists(os.path.join(self.dir, 'nomain.frag')))
 
     # -- verify: the exit routes ------------------------------------------
