@@ -35,6 +35,20 @@ The package supports Python >= 3.10, and is developed and tested on 3.14.
 Rendering verification additionally needs the `render` extra:
 `.venv/bin/pip install -e ".[dev,render]"`.
 
+## Git hooks
+
+`core.hooksPath` is local to a clone, so enable it once per clone:
+
+```
+git config core.hooksPath .githooks
+```
+
+`.githooks/pre-push` refuses a ref deletion (branch or tag) and any update that is
+not a fast-forward, including a forced branch push and a tag overwrite; it names
+the refspec. Re-run with `ALLOW_DESTRUCTIVE=1` when the operation is intended.
+`git push --no-verify` bypasses it, and so does any push from another clone that
+has not run the command above.
+
 ## Tests
 
 `pytest` must be green. New conversion behaviour needs a test; a refusal gate

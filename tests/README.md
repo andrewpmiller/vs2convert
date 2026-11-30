@@ -19,6 +19,7 @@ private corpus, or invokes an external validator.
 | `test_engine.py` | source-shape behaviour: detection, ISF/Shadertoy/GLSLSandbox conversion, aspect, uniforms, feedback |
 | `test_gates.py` | every refusal has evidence, an `allows` case, a positive control, and a reachable id |
 | `test_pipeline_paths.py` | renderer input selection and output-path handling |
+| `test_push_guard.py` | `.githooks/pre-push` refuses deletions and non-fast-forward updates, lets a fast-forward through, and is wired in for a real `git push` |
 | `test_reference_parity.py` | the 3 curated ISF↔expert pairs and the expert aspect convention |
 | `test_scope_helpers.py` | comment stripping / code-only scoping helpers |
 | `test_shadertoy_meta.py` | sidecar discovery, precedence, and verdict changes from `docs/shadertoy.md` |

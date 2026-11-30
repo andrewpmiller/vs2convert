@@ -1,0 +1,28 @@
+#!/bin/sh
+# Refuse remote deletions and force pushes unless ALLOW_DESTRUCTIVE=1.
+# shortcut: --no-verify and ALLOW_DESTRUCTIVE=1 both bypass this; a server-side
+# pre-receive hook is the upgrade if a client-side stop is not enough.
+
+if [ "${ALLOW_DESTRUCTIVE:-}" = "1" ]; then
+    exit 0
+fi
+
+zero=0000000000000000000000000000000000000000
+
+refuse() {
+    echo "pre-push: refusing destructive push: $1" >&2
+    echo "pre-push: that is a deletion or force push. If it is really intended, re-run with ALLOW_DESTRUCTIVE=1." >&2
+    exit 1
+}
+
+while read -r _local_ref local_sha remote_ref remote_sha; do
+    [ "$local_sha" = "$zero" ] && refuse "delete $remote_ref"
+    [ "$remote_sha" = "$zero" ] && continue
+    case "$remote_ref" in
+        refs/tags/*) refuse "overwrite tag $remote_ref with $local_sha (tags cannot fast-forward)" ;;
+    esac
+    git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null ||
+        refuse "force update $remote_ref $remote_sha -> $local_sha"
+done
+
+exit 0
