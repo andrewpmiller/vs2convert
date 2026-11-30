@@ -474,6 +474,18 @@ class CliInnerPathTests(unittest.TestCase):
         self.assertIn('unverified: iChannel assumed to be a plain image', out)
         self.assertIn('Shadertoy channels can also be buffers', out)
 
+    def test_dry_run_puts_the_unverified_marker_on_stdout(self):
+        src = self._write('ch.shadertoy', SHADERTOY_ONE_CHANNEL)
+        code, out = self._run([src, '--dry-run'])
+        self.assertEqual(code, 0, out)
+        self.assertIn('// UNVERIFIED:', out)
+
+    def test_strict_exits_5_before_the_marker_would_be_written(self):
+        src = self._write('ch.shadertoy', SHADERTOY_ONE_CHANNEL)
+        code, out = self._run([src, '--strict'])
+        self.assertEqual(code, 5, out)
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'ch.frag')))
+
     # -- output paths -----------------------------------------------------
 
     def test_refuses_to_overwrite_a_frag_input(self):

@@ -10,6 +10,7 @@ import unittest
 import vs2convert
 from vs2convert.core.detector import detect_format
 from vs2convert.core.generator import convert, ConversionError
+from vs2convert.core.textutil import code_only
 
 PACKAGE_DIR = os.path.dirname(os.path.abspath(vs2convert.__file__))
 
@@ -379,7 +380,8 @@ class ShadertoyChannelUncertaintyTests(unittest.TestCase):
         case of a single user-supplied image."""
         frag = convert(self.SRC, 'Shadertoy', 'p')['frag']
         self.assertIn('imageTex', frag)
-        self.assertNotRegex(frag, r'\biChannel[0-3]\b')
+        # Code, not comments: the UNVERIFIED marker names iChannel0 on purpose.
+        self.assertNotRegex(code_only(frag), r'\biChannel[0-3]\b')
 
     def test_shader_already_using_image_tex_is_not_flagged(self):
         report = convert('void main() { fragColor = texture(imageTex, texCoord); }',
@@ -1069,7 +1071,8 @@ class HardGateTests(unittest.TestCase):
         report = convert(src, 'Shadertoy', 'p')
         frag = report['frag']
         self.assertIn('imageTex', frag)
-        self.assertNotRegex(frag, r'\biChannel[0-3]\b')
+        # Code, not comments: the UNVERIFIED marker names iChannel0 on purpose.
+        self.assertNotRegex(code_only(frag), r'\biChannel[0-3]\b')
         self.assertTrue(any('imageTex' in w for w in report['warnings']),
                         'must warn that an image is required in VS-2')
 
@@ -1082,6 +1085,55 @@ class HardGateTests(unittest.TestCase):
         with self.assertRaises(ConversionError) as ctx:
             convert(src, 'Shadertoy', 'p')
         self.assertIn('iChannel', str(ctx.exception))
+
+
+class UnverifiedMarkerTests(unittest.TestCase):
+    """README: "the output is marked". Only the terminal was.
+
+    The marker sits between the manifest and the body - a comment, so the
+    validator ignores it - so the doubt survives the terminal and reaches the
+    person who loads the file in VS 2.
+    """
+
+    SRC = ('void mainImage(out vec4 f, in vec2 c){'
+           ' f = vec4(texture(iChannel0, c / 9.0).rgb, 1.0); }')
+    PLAIN = ('void mainImage(out vec4 f, in vec2 c){'
+             ' f = vec4(c / 9.0, 0.0, 1.0); }')
+
+    def _marker(self, frag):
+        lines = [l for l in frag.splitlines() if l.startswith('// UNVERIFIED:')]
+        self.assertEqual(len(lines), 1, frag)
+        return lines[0]
+
+    def test_marker_names_the_channel_after_the_manifest(self):
+        frag = convert(self.SRC, 'Shadertoy', 'p')['frag']
+        marker = self._marker(frag)
+        self.assertIn('iChannel0', marker)
+        self.assertGreater(frag.index(marker), frag.index('*/'),
+                           'the marker must follow the manifest')
+
+    def test_marker_is_one_line_not_the_warning_paragraph(self):
+        report = convert(self.SRC, 'Shadertoy', 'p')
+        marker = self._marker(report['frag'])
+        full = [w for w in report['warnings'] if w.startswith('UNVERIFIED')][0]
+        self.assertLessEqual(len(marker), 115)
+        self.assertNotIn(full, report['frag'],
+                         'the .frag must not carry the whole paragraph')
+
+    def test_confirmed_channel_has_no_marker(self):
+        frag = convert(self.SRC, 'Shadertoy', 'p', meta={
+            'channels': {'iChannel0': {'sampler': 'texture'}}})['frag']
+        self.assertNotIn('UNVERIFIED', frag)
+
+    def test_source_without_the_warning_has_no_marker(self):
+        frag = convert(self.PLAIN, 'Shadertoy', 'p')['frag']
+        self.assertNotIn('UNVERIFIED', frag)
+
+    def test_marked_file_passes_the_validator(self):
+        from vs2convert.validators.validator import run_validation
+        frag = convert(self.SRC, 'Shadertoy', 'p')['frag']
+        check = run_validation(frag, 'p')
+        self.assertTrue(check['passed'], check['errors'])
 
 
 class MouseBudgetTests(unittest.TestCase):

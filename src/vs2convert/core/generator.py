@@ -27,6 +27,10 @@ from .textutil import code_only
 MAX_PARAMS = 7
 SPEED_KEYWORDS = ('speed', 'rate', 'frequency', 'freq')
 
+# Longest UNVERIFIED marker body written into a .frag. The terminal keeps the
+# full paragraph; the file gets the fact and the subject.
+_UNVERIFIED_MARKER_MAX = 100
+
 ENGINE_VARS = {'resolution', 'time', 'texCoord', 'color', 'alpha',
                'imageTex', 'imageResolution', 'fftTex'}
 GLSL_TYPES = ('float', 'vec2', 'vec3', 'vec4', 'int', 'bool',
@@ -1246,9 +1250,24 @@ def _convert_isf(source: str, report: dict, meta: dict = None) -> tuple:
 # public API
 # ---------------------------------------------------------------------------
 
+def _unverified_marker(warnings: list) -> str:
+    """One-line `// UNVERIFIED:` comment for the .frag, or ''.
+
+    The terminal prints the whole paragraph. The file gets the fact and the
+    subject - the reader who closes the terminal and opens the .frag in VS 2
+    otherwise has no trace of the doubt. Capped on a word boundary.
+    """
+    for w in warnings:
+        if w.startswith('UNVERIFIED'):
+            text = re.sub(r'^UNVERIFIED:\s*', '', w.split('. ')[0].rstrip('.'))
+            if len(text) > _UNVERIFIED_MARKER_MAX:
+                text = text[:_UNVERIFIED_MARKER_MAX].rsplit(' ', 1)[0] + '...'
+            return '// UNVERIFIED: %s\n\n' % text
+    return ''
+
+
 def _forced_fallback(source: str, report: dict) -> tuple:
     """Best-effort body when --force overrides a hard gate.
-
     Deliberately minimal and honest: strip uniforms, do the mechanical
     builtin renames, and hand the result over marked as forced. It does NOT
     try to be clever, because a forced conversion is a starting point for a
@@ -1310,5 +1329,5 @@ def convert(source: str, fmt: str, shader_name: str,
     header, manifest = _build_manifest(params, shader_name)
     report['params'] = params[:MAX_PARAMS]
     report['manifest'] = manifest
-    report['frag'] = header + body
+    report['frag'] = header + _unverified_marker(report['warnings']) + body
     return report
