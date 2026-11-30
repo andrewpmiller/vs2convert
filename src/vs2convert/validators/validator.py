@@ -7,6 +7,8 @@ Bundled rules from validation-checklist.md and golden examples.
 import json
 import re
 
+from ..core.textutil import code_only
+
 
 def run_validation(content: str, shader_name: str) -> dict:
     """
@@ -26,8 +28,9 @@ def run_validation(content: str, shader_name: str) -> dict:
     warnings = []
     
     # Check for HLSL leftovers / bundled textures
-    if _has_hlsl_leftovers(content):
-        if re.search(r'\btexture2D\s*\(|\btex2D\s*\(', content):
+    code = code_only(content)
+    if _has_hlsl_leftovers(code):
+        if re.search(r'\btexture2D\s*\(|\btex2D\s*\(', code):
             errors.append(
                 "texture2D()/tex2D() present - bundled texture input is a "
                 "hard gate; convert it by hand")
@@ -78,7 +81,7 @@ def run_validation(content: str, shader_name: str) -> dict:
 
 
 def _has_hlsl_leftovers(content: str) -> bool:
-    """Check for HLSL-specific functions."""
+    """Check for HLSL-specific functions. Pass code_only(content)."""
     if re.search(r'\btexture2D\s*\(|\btex2D\s*\(', content):
         return True
     return any(re.search(p, content) for p in [

@@ -252,6 +252,19 @@ class SuitabilityGateTests(unittest.TestCase):
                              'suitable/errors disagree for: %r' % src[:40])
 
 
+class CommentedTextureCallTests(unittest.TestCase):
+    """A comment naming texture2D is documentation, not a bundled texture."""
+
+    def test_converted_comment_only_texture2d_passes_validation(self):
+        from vs2convert.core.generator import convert
+        src = ('/*{"INPUTS": [{"NAME": "Zoom", "TYPE": "float",'
+               ' "DEFAULT": 0.5, "MIN": 0.0, "MAX": 1.0}]}*/\n'
+               '// original used texture2D(tex, uv) here\n'
+               'void main() { gl_FragColor = vec4(Zoom); }\n')
+        frag = convert(src, 'ISF', 'probe')['frag']
+        self.assertEqual(run_validation(frag, 'probe')['errors'], [])
+
+
 class CoordinateSetupTests(unittest.TestCase):
     """The coordinate-setup warning must accept every spelling that appears in
     the shipped corpus, and nothing that is not an aspect correction."""
