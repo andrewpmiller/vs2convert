@@ -108,7 +108,11 @@ class ConvertShadertoyTests(unittest.TestCase):
     def test_speed_param_baked_not_in_manifest(self):
         result = convert(SHADERTOY, 'Shadertoy', 'probe')
         names = [p['name'] for p in result['params']]
-        self.assertIn('detail', names)
+        # `detail` is declared but the SHADERTOY body never reads it: the
+        # converter drops the dead knob and warns (AGENTS.md drop-unused-param).
+        self.assertNotIn('detail', names)
+        self.assertTrue(any("'detail'" in w and 'dropped' in w
+                            for w in result['warnings']))
         self.assertNotIn('speed', names)
         self.assertTrue(any('speed' in b for b in result['baked']))
 
@@ -188,7 +192,8 @@ class ConvertIsfTests(unittest.TestCase):
             '"MIN": 0.0, "MAX": 1.0}' % i for i in range(10))
         src = '/*{\n "INPUTS": [%s]\n}*/\nvoid main() {\n' % inputs
         src += '    vec2 uv = gl_FragCoord.xy / RENDERSIZE.xy;\n'
-        src += '    float v = uv.x;\n'
+        src += '    float v = uv.x + %s;\n' % ' + '.join(
+            'Level%d' % i for i in range(10))
         src += '    gl_FragColor = vec4(v, v, v, 1.0);\n}\n'
 
         result = convert(src, 'ISF', 'probe')
@@ -1047,7 +1052,7 @@ class MouseBudgetTests(unittest.TestCase):
  {"name":"g","default":0.5}]}*/
 void mainImage(out vec4 fragColor, in vec2 fragCoord){
   vec2 uv = fragCoord / iResolution.xy;
-  float m = iMouse.x / iResolution.x;
+  float m = iMouse.x / iResolution.x + (a + b + c + d + e + f + g) * 0.0;
   fragColor = vec4(uv, m, 1.0);
 }
 '''

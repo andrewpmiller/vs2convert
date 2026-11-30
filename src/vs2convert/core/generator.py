@@ -72,6 +72,13 @@ def _snake(name: str) -> str:
     return s
 
 
+def _referenced(name: str, body: str) -> bool:
+    """True when `name` is an identifier in the body's code (not a comment or
+    string). A declared knob the body never reads is a dead slider; the
+    external validator rejects it, so the knob is dropped with a warning."""
+    return bool(re.search(r'\b' + re.escape(name) + r'\b', code_only(body)))
+
+
 def _find_manifest_params(source: str) -> dict:
     """Extract {name: {default, min, max}} from a /* {json} */ manifest block."""
     for block in MANIFEST_BLOCK_RE.findall(source):
@@ -737,6 +744,11 @@ def _convert_shadertoy(source: str, report: dict, meta: dict = None) -> tuple:
             report['baked'].append(
                 f"{name} -> {_fmt_num(info['default'])} (speed baked per rule 4)")
             continue
+        if not _referenced(name, body):
+            report['warnings'].append(
+                f"param '{clean}' dropped: not referenced in the shader body "
+                "(dead knob)")
+            continue
         if default != float(info['default']):
             report['warnings'].append(
                 f"param '{clean}': default {info['default']} clamped to "
@@ -1204,6 +1216,21 @@ def _convert_isf(source: str, report: dict, meta: dict = None) -> tuple:
     if not re.search(r'\bvoid\s+main\s*\(', body):
         raise ConversionError("no main() entry point found",
                               gate='missing-entry-point')
+    # A knob can lose its only use during the rewrites above (e.g. an alpha
+    # argument the coloredPixels output rewrite replaces). Drop it now and warn
+    # so the validator never sees a dead slider. Synthetic pan knobs (_orig
+    # absent) are used by construction; an image input never reaches here.
+    _code = code_only(body)
+    _kept = []
+    for p in manifest:
+        if p.get('_orig') is not None and not re.search(
+                r'\b' + re.escape(p['name']) + r'\b', _code):
+            report['warnings'].append(
+                f"param '{p['name']}' dropped: not referenced in the shader "
+                "body (dead knob)")
+            continue
+        _kept.append(p)
+    manifest = _kept
     for p in manifest:
         p.pop('_lo', None)
         p.pop('_hi', None)

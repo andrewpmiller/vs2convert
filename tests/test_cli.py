@@ -358,10 +358,12 @@ class CliInnerPathTests(unittest.TestCase):
         inputs = ', '.join(
             '{"NAME": "k%d", "TYPE": "float", "DEFAULT": 0.5,'
             ' "MIN": 0.0, "MAX": 1.0}' % i for i in range(9))
+        used = ' + '.join('k%d' % i for i in range(9))
         src = self._write(
             'many.fs',
             '/*{"INPUTS": [%s]}*/\n'
-            'void main(){ gl_FragColor = vec4(vec3(0.5), 1.0); }' % inputs)
+            'void main(){ gl_FragColor = vec4(vec3(%s), 1.0); }'
+            % (inputs, used))
         code, out = self._run([src])
         self.assertEqual(code, 0, out)
         self.assertIn('baked:', out)

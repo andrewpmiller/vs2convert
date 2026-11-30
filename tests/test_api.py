@@ -51,7 +51,7 @@ MALFORMED = {
     'ISF INPUTS list of ints': '/*{"INPUTS": [1, 2]}*/ void main(){}',
     'ISF DEFAULT null': ('/*{"INPUTS": [{"NAME": "Z", "TYPE": "float",'
                          ' "DEFAULT": null, "MIN": 0, "MAX": 1}]}*/'
-                         ' void main(){}'),
+                         ' void main(){ gl_FragColor = vec4(Z); }'),
     'ISF header truncated': '/*{"INPUTS": [{"NAME": "Z",',
     'nine parameters': ('/*{"parameters": [%s]}*/'
                         ' void mainImage(out vec4 f, in vec2 c){'
@@ -140,8 +140,9 @@ class NeverRaisesTests(unittest.TestCase):
         inputs = ', '.join(
             '{"NAME": "k%d", "TYPE": "float", "DEFAULT": 0.5,'
             ' "MIN": 0, "MAX": 1}' % i for i in range(9))
+        body = ' + '.join('k%d' % i for i in range(9))
         src = ('/*{"INPUTS": [%s]}*/'
-               ' void main(){ gl_FragColor = vec4(k8); }' % inputs)
+               ' void main(){ gl_FragColor = vec4(%s); }' % (inputs, body))
         r = convert(src)
         self.assertTrue(r.ok, r.rejections)
         self.assertEqual(7, len(r.params))
