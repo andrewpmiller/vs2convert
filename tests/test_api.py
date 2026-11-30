@@ -51,7 +51,7 @@ MALFORMED = {
     'ISF INPUTS list of ints': '/*{"INPUTS": [1, 2]}*/ void main(){}',
     'ISF DEFAULT null': ('/*{"INPUTS": [{"NAME": "Z", "TYPE": "float",'
                          ' "DEFAULT": null, "MIN": 0, "MAX": 1}]}*/'
-                         ' void main(){ gl_FragColor = vec4(Z); }'),
+                         ' void main(){}'),
     'ISF header truncated': '/*{"INPUTS": [{"NAME": "Z",',
     'nine parameters': ('/*{"parameters": [%s]}*/'
                         ' void mainImage(out vec4 f, in vec2 c){'

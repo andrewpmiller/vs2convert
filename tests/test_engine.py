@@ -109,7 +109,8 @@ class ConvertShadertoyTests(unittest.TestCase):
         result = convert(SHADERTOY, 'Shadertoy', 'probe')
         names = [p['name'] for p in result['params']]
         # `detail` is declared but the SHADERTOY body never reads it: the
-        # converter drops the dead knob and warns (AGENTS.md drop-unused-param).
+        # converter drops the dead knob and warns (conversion-guide.md
+        # rule 9: "A dead knob is a lie with a slider.").
         self.assertNotIn('detail', names)
         self.assertTrue(any("'detail'" in w and 'dropped' in w
                             for w in result['warnings']))
@@ -162,6 +163,46 @@ class ConvertIsfTests(unittest.TestCase):
         frag = convert(ISF, 'ISF', 'probe')['frag']
         # Zoom default 3.0 in [1,6] -> knob 0.4, body keeps absolute range
         self.assertIn('(1 + zoom * (6 - 1))', frag.replace('.0', ''))
+
+    def test_unread_input_is_dropped_and_named_as_declared(self):
+        """conversion-guide.md rule 9: a knob the body never reads is a dead
+        slider. The ISF path drops it after the output rewrite and warns with
+        the DECLARED name, not the snake-cased manifest name, so the user can
+        match the warning to the input they wrote."""
+        r = convert(
+            '/*{"INPUTS": [{"NAME": "Alpha Amt", "TYPE": "float",'
+            ' "DEFAULT": 0.5, "MIN": 0, "MAX": 1}]}*/'
+            ' void main(){ gl_FragColor = vec4(0.0); }', 'ISF', 'probe')
+        self.assertEqual([], r['params'])
+        self.assertTrue(any("'Alpha Amt'" in w and 'dropped' in w
+                            for w in r['warnings']), r['warnings'])
+
+    def test_a_dot_member_does_not_count_as_a_reference(self):
+        """A knob named `X` is not read by `gl_FragCoord.x`. Without the
+        lookbehind guard the drop rule kept it and shipped a dead slider with
+        no warning; the guard is the one the mouse-axis drop already uses."""
+        r = convert(
+            '/*{"INPUTS": [{"NAME": "X", "TYPE": "float",'
+            ' "DEFAULT": 0.5, "MIN": 0, "MAX": 1}]}*/'
+            ' void main(){ gl_FragColor = vec4(gl_FragCoord.x / 100.0); }',
+            'ISF', 'probe')
+        self.assertEqual([], r['params'])
+        self.assertTrue(any("'X'" in w and 'dropped' in w
+                            for w in r['warnings']), r['warnings'])
+
+    def test_source_alpha_control_is_reported_when_the_rewrite_kills_it(self):
+        """VS-2 procedural transparency is the coloredPixels convention, so a
+        source alpha argument cannot survive the output rewrite. The input
+        becomes a dead knob: it must be dropped AND the user told, because the
+        render loses the source's transparency control."""
+        r = convert(
+            '/*{"INPUTS": [{"NAME": "Transparency", "TYPE": "float",'
+            ' "DEFAULT": 1.0, "MIN": 0, "MAX": 1}]}*/'
+            ' void main(){ vec3 col = vec3(0.5);'
+            ' gl_FragColor = vec4(col, Transparency); }', 'ISF', 'probe')
+        self.assertEqual([], r['params'])
+        self.assertTrue(any("'Transparency'" in w and 'dropped' in w
+                            for w in r['warnings']), r['warnings'])
 
     def test_speed_input_baked(self):
         result = convert(ISF, 'ISF', 'probe')
@@ -1052,7 +1093,7 @@ class MouseBudgetTests(unittest.TestCase):
  {"name":"g","default":0.5}]}*/
 void mainImage(out vec4 fragColor, in vec2 fragCoord){
   vec2 uv = fragCoord / iResolution.xy;
-  float m = iMouse.x / iResolution.x + (a + b + c + d + e + f + g) * 0.0;
+  float m = iMouse.x / iResolution.x + a + b + c + d + e + f + g;
   fragColor = vec4(uv, m, 1.0);
 }
 '''

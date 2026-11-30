@@ -72,11 +72,15 @@ def _snake(name: str) -> str:
     return s
 
 
-def _referenced(name: str, body: str) -> bool:
-    """True when `name` is an identifier in the body's code (not a comment or
-    string). A declared knob the body never reads is a dead slider; the
-    external validator rejects it, so the knob is dropped with a warning."""
-    return bool(re.search(r'\b' + re.escape(name) + r'\b', code_only(body)))
+def _referenced(name: str, code: str) -> bool:
+    r"""True when `name` is an identifier in `code`, which must already have
+    comments and string literals stripped (`code_only`). A declared knob the
+    body never reads is a dead slider; the external validator rejects it, so
+    the knob is dropped with a warning.
+
+    The `(?<!\w.)` guard is the one the mouse-axis and rename passes use: a
+    knob named `x` must not be "referenced" by `uv.x`."""
+    return bool(re.search(r'(?<![\w.])' + re.escape(name) + r'\b', code))
 
 
 def _find_manifest_params(source: str) -> dict:
@@ -744,9 +748,9 @@ def _convert_shadertoy(source: str, report: dict, meta: dict = None) -> tuple:
             report['baked'].append(
                 f"{name} -> {_fmt_num(info['default'])} (speed baked per rule 4)")
             continue
-        if not _referenced(name, body):
+        if not _referenced(name, code_only(body)):
             report['warnings'].append(
-                f"param '{clean}' dropped: not referenced in the shader body "
+                f"param '{name}' dropped: not referenced in the shader body "
                 "(dead knob)")
             continue
         if default != float(info['default']):
@@ -1223,10 +1227,9 @@ def _convert_isf(source: str, report: dict, meta: dict = None) -> tuple:
     _code = code_only(body)
     _kept = []
     for p in manifest:
-        if p.get('_orig') is not None and not re.search(
-                r'\b' + re.escape(p['name']) + r'\b', _code):
+        if p.get('_orig') is not None and not _referenced(p['name'], _code):
             report['warnings'].append(
-                f"param '{p['name']}' dropped: not referenced in the shader "
+                f"param '{p['_orig']}' dropped: not referenced in the shader "
                 "body (dead knob)")
             continue
         _kept.append(p)
