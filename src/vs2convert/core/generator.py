@@ -1246,7 +1246,9 @@ def convert(source: str, fmt: str, shader_name: str,
 
     # Scan code with comments blanked: a comment naming frac()/lerp() is
     # documentation of the original, not unconverted HLSL.
-    if re.search(r'\b(frac|lerp|tex2D|texture2D)\s*\(', code_only(source)):
+    # ISF takes texture2D through _convert_isf, which labels it glsl-texture2d.
+    _hlsl_texture = r'|tex2D|texture2D' if fmt != 'ISF' else ''
+    if re.search(r'\b(frac|lerp%s)\s*\(' % _hlsl_texture, code_only(source)):
         raise ConversionError(
             "HLSL/bundled-texture source (MilkDrop): multi-pass merge is not "
             "automated; convert it by hand", gate='hlsl-milkdrop')

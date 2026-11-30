@@ -64,9 +64,6 @@ def detect_format(source: str) -> dict:
     if HLSL_LERP_RE.search(code):
         errors.append("Contains HLSL function 'lerp()' (use 'mix()' in GLSL)")
         error_gates.append('hlsl-milkdrop')
-    if HLSL_TEXTURE2D_RE.search(code):
-        errors.append("Contains HLSL function 'texture2D()' or 'tex2D()' (use 'texture()' in GLSL)")
-        error_gates.append('hlsl-milkdrop')
     if HLSL_API_RE.search(code):
         errors.append("Contains HLSL/Shader Model syntax (SV_Target, Texture2D or technique)")
         error_gates.append('hlsl-milkdrop')
@@ -122,6 +119,12 @@ def detect_format(source: str) -> dict:
     # MilkDrop check (HLSL functions present)
     elif HLSL_FRACTION_RE.search(code) or HLSL_LERP_RE.search(code) or HLSL_TEXTURE2D_RE.search(code):
         format_name = "MilkDrop"
+
+    # texture2D/tex2D: an ISF body is labelled glsl-texture2d, matching
+    # generator.convert (ISF reaches _convert_isf's check). Elsewhere it is HLSL.
+    if HLSL_TEXTURE2D_RE.search(code):
+        errors.append("Contains texture2D()/tex2D() (use 'texture()' in GLSL)")
+        error_gates.append('glsl-texture2d' if format_name == 'ISF' else 'hlsl-milkdrop')
     
     return {
         "format": format_name,

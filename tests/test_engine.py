@@ -990,6 +990,11 @@ class HardGateTests(unittest.TestCase):
             convert(ISF_IMPORTED, 'ISF', 'probe')
         self.assertIn('IMPORTED', str(ctx2.exception))
 
+    def test_isf_texture2d_is_labelled_glsl_texture2d(self):
+        with self.assertRaises(ConversionError) as ctx:
+            convert(ISF_BUNDLED_TEXTURE, 'ISF', 'probe')
+        self.assertEqual(ctx.exception.gate, 'glsl-texture2d')
+
     def test_texture2d_in_comment_only_converts(self):
         """A comment naming texture2D is not a texture call (gates.py allows)."""
         src = ('/*{"INPUTS": [{"NAME": "Zoom", "TYPE": "float", "DEFAULT": 0.5,'

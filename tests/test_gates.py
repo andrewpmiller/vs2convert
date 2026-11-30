@@ -230,6 +230,21 @@ class HlslDetectionTests(unittest.TestCase):
         self.assertIn('hlsl-milkdrop', info['error_gates'])
 
 
+class IsfTexture2dDetectionTests(unittest.TestCase):
+    ISF_TEXTURE = ('/*{"INPUTS": [{"NAME": "Zoom", "TYPE": "float",'
+                   ' "DEFAULT": 0.5, "MIN": 0.0, "MAX": 1.0}]}*/\n'
+                   'void main() { gl_FragColor = texture2D(tex, uv); }\n')
+
+    def test_isf_texture2d_is_labelled_glsl_texture2d(self):
+        info = check_suitability(self.ISF_TEXTURE)
+        self.assertEqual(info['error_gates'], ['glsl-texture2d'])
+
+    def test_glsl_texture2d_is_not_labelled_hlsl(self):
+        info = check_suitability(
+            'void main() { gl_FragColor = texture2D(tex, uv); }')
+        self.assertEqual(info['error_gates'], ['hlsl-milkdrop'])
+
+
 class RegistryMatchesCodeTests(unittest.TestCase):
     """The registry must not drift from the code it describes."""
 
