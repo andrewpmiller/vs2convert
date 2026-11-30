@@ -1113,10 +1113,13 @@ class UnverifiedMarkerTests(unittest.TestCase):
                            'the marker must follow the manifest')
 
     def test_marker_is_one_line_not_the_warning_paragraph(self):
+        from vs2convert.core.generator import _UNVERIFIED_MARKER_MAX
         report = convert(self.SRC, 'Shadertoy', 'p')
         marker = self._marker(report['frag'])
         full = [w for w in report['warnings'] if w.startswith('UNVERIFIED')][0]
-        self.assertLessEqual(len(marker), 115)
+        self.assertLessEqual(
+            len(marker),
+            len('// UNVERIFIED: ') + _UNVERIFIED_MARKER_MAX + len('...'))
         self.assertNotIn(full, report['frag'],
                          'the .frag must not carry the whole paragraph')
 
@@ -1167,10 +1170,12 @@ class EngineVarBudgetTests(unittest.TestCase):
     def test_six_knobs_plus_engine_uniforms_convert(self):
         names = self._params('abcdef')
         self.assertEqual(names, list('abcdef'))
-        for engine in ('time', 'resolution', 'imageTex'):
+        for engine in ('time', 'resolution'):
             self.assertNotIn(engine, names)
 
     def test_seven_knobs_plus_engine_uniforms_convert(self):
+        # Seven is the boundary: with `time`, `resolution` and `imageTex` also
+        # declared, any one of them counting would push this to 8 and decline.
         self.assertEqual(len(self._params('abcdefg')), 7)
 
     def test_eight_knobs_still_decline(self):
@@ -1195,6 +1200,35 @@ class EngineVarBudgetTests(unittest.TestCase):
         from vs2convert.validators import validator
         self.assertIs(detector.ENGINE_VARS, textutil.ENGINE_VARS)
         self.assertIs(validator.ENGINE_VARS, textutil.ENGINE_VARS)
+
+    def test_camelcase_uniform_is_renamed_to_snake_case(self):
+        """A source name is not a manifest name: `Zoom` fails the validator's
+        snake_case rule. The GLSLSandbox knobs go through the same normaliser
+        as the Shadertoy ones, so the rename lands on the body too."""
+        from vs2convert.api import convert as api_convert
+        r = api_convert(self._source(['Zoom']))
+        self.assertTrue(r.ok, r.rejections)
+        self.assertEqual([p['name'] for p in r.manifest['parameters']],
+                         ['zoom'])
+        self.assertIn('zoom', r.frag)
+        self.assertNotIn('Zoom', r.frag)
+
+    def test_mouse_is_the_pan_not_a_knob(self):
+        """`mouse` is rewritten to the x/y pan; a declared `uniform vec2
+        mouse;` used to become a dead third knob, and a real knob named x
+        used to appear twice."""
+        from vs2convert.api import convert as api_convert
+        src = ('uniform vec2 mouse;\n'
+               'uniform float x;\n'
+               'uniform vec2 resolution;\n'
+               'void main() {\n'
+               '    vec2 uv = gl_FragCoord.xy / resolution.xy;\n'
+               '    gl_FragColor = vec4(vec3(x) + mouse.xyx, 1.0) * vec4(uv, uv);\n'
+               '}\n')
+        r = api_convert(src)
+        self.assertTrue(r.ok, r.rejections)
+        names = [p['name'] for p in r.manifest['parameters']]
+        self.assertEqual(names, ['x', 'y'], names)
 
 
 class MouseBudgetTests(unittest.TestCase):

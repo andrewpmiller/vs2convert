@@ -232,6 +232,17 @@ class FlagTests(unittest.TestCase):
                 self.assertFalse(os.path.exists(os.path.join(self.dir, out)),
                                  '%s was written' % out)
 
+    def test_force_cannot_launder_a_missing_entry_point(self):
+        """A forceable gate must not become a back door around the entry
+        point: the fallback body would draw nothing and be reported ok."""
+        with open(os.path.join(self.dir, 'borked-nomain.fs'), 'w') as f:
+            f.write('/*{"INPUTS": [ broken }*/\nfloat k = Zoom;\n')
+        r = run(['--force', 'borked-nomain.fs'], self.dir)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn('missing-entry-point', r.stdout)
+        self.assertFalse(
+            os.path.exists(os.path.join(self.dir, 'borked-nomain.frag')))
+
     def test_force_still_overrides_a_forceable_gate(self):
         """isf-parse-failure stays forceable: adding the entry point to
         NON_FORCEABLE must not turn --force into a no-op."""

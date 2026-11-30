@@ -123,8 +123,10 @@ rather than silently collapsed onto the first; `--force` cannot override that
 either.
 
 VS 2 takes at most 7 parameters. A source whose Shadertoy parameters block
-or uniform declarations exceed that is declined, and `--force` does not
-override it. ISF INPUTS are handled differently: beyond the first 7 they are
+or uniform declarations name more than 7 knobs is declined, and `--force`
+does not override it. Engine variables (`time`, `resolution`, `imageTex` and
+the rest) are supplied by VS 2 and cost no slot. ISF INPUTS are handled
+differently: beyond the first 7 they are
 baked into the shader at their default values, and every baked input is
 listed by name in the output, not only under `-v`. None are dropped
 silently.
@@ -174,7 +176,8 @@ valid file; the verdict goes to stderr.
 
 **`--force`** converts past a capability gate. It warns that the output is
 very likely broken, because it usually is. It cannot override HLSL/MilkDrop,
-image-input and channel limits, or the 7-parameter budget.
+image-input and channel limits, the 7-parameter budget, or a source with no
+`mainImage()`/`main()` entry point.
 
 **`--strict`** exits 5 if the conversion is only `UNVERIFIED`. Use it in
 scripts that should not accept a maybe.

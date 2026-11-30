@@ -7,7 +7,7 @@ Bundled rules from validate_shader.py and golden examples.
 import json
 import re
 
-from .textutil import code_only, ENGINE_VARS, ENGINE_VAR_RE
+from .textutil import code_only, ENGINE_VARS, ENGINE_VAR_RE, UNIFORM_NAME_RE
 
 
 # --- Detection Patterns ---
@@ -214,10 +214,7 @@ def _extract_parameters(source: str) -> list:
     # `uniform float time;` against the 7-parameter budget declined sources
     # that emitted six knobs.
     if not params:
-        uniform_re = re.compile(
-            r'uniform\s+(?:float|vec2|vec3|vec4|int|mat2|mat3|sampler2D)\s+(\w+)')
-        for match in uniform_re.finditer(source):
-            name = match.group(1)
+        for name in UNIFORM_NAME_RE.findall(source):
             if name in ENGINE_VARS or name in params:
                 continue
             params.append(name)

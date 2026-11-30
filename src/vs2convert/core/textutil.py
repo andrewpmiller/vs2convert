@@ -19,6 +19,11 @@ ENGINE_VAR_RE = re.compile(
     r'^(float|vec2|vec3|vec4|int|mat2|mat3|sampler2D)\s+('
     + '|'.join(ENGINE_VARS) + r')\b')
 
+# A `uniform` declaration that names a candidate parameter. Numeric types only:
+# a sampler is an image binding, not a knob, and VS 2 supplies imageTex.
+UNIFORM_NAME_RE = re.compile(
+    r'uniform\s+(?:float|vec2|vec3|vec4|int|mat2|mat3)\s+(\w+)')
+
 
 def code_only(source: str) -> str:
     """Source with comments and string-literal contents blanked, preserving
