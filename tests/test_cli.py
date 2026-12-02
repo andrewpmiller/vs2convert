@@ -155,6 +155,13 @@ class FlagTests(unittest.TestCase):
         self.assertIn('github.com/andrewpmiller/vs2convert/issues/new',
                       r.stderr)
 
+    def test_version_flag_prints_the_package_version(self):
+        from vs2convert import __version__
+        r = run(['--version'], self.dir)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.strip(), 'vs2convert ' + __version__)
+        self.assertEqual(len(r.stdout.strip().splitlines()), 1)
+
     def test_validation_is_always_on(self):
         """There is no --validate flag: every conversion is validated before
         it is reported ok, and the verdict says so."""
