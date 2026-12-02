@@ -98,4 +98,4 @@ jobs:
           test -s "$out"
 
       - name: Test the checkout against the installed wheel
-        run: "$RUNNER_TEMP/wheel-venv/bin/python" -m pytest -q
+        run: '"$RUNNER_TEMP/wheel-venv/bin/python" -m pytest -q'
