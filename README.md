@@ -83,8 +83,8 @@ With stdin you must give the output path. There is nowhere else to put it.
 
 A successful run looks like this:
 
-```
-```
+
+```sh
 ✅ julia.fs  ->  julia.frag
   ISF · 2 params · validated
 
