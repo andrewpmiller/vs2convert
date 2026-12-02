@@ -9,6 +9,22 @@ place and reintroduced in the other.
 import re
 
 
+# The names VS 2 supplies itself. A declaration of one is a redeclaration,
+# never a parameter - so the detector's budget and the validator's
+# redeclaration check must read the same list, or a name added to one drifts
+# from the other.
+ENGINE_VARS = ('resolution', 'time', 'texCoord', 'color', 'alpha',
+               'imageTex', 'imageResolution', 'fftTex')
+ENGINE_VAR_RE = re.compile(
+    r'^(float|vec2|vec3|vec4|int|mat2|mat3|sampler2D)\s+('
+    + '|'.join(ENGINE_VARS) + r')\b')
+
+# A `uniform` declaration that names a candidate parameter. Numeric types only:
+# a sampler is an image binding, not a knob, and VS 2 supplies imageTex.
+UNIFORM_NAME_RE = re.compile(
+    r'uniform\s+(?:float|vec2|vec3|vec4|int|mat2|mat3)\s+(\w+)')
+
+
 def code_only(source: str) -> str:
     """Source with comments and string-literal contents blanked, preserving
     line structure.

@@ -46,10 +46,12 @@ from typing import Callable, Optional
 # output that does not compile or silently loses an input.
 NON_FORCEABLE = frozenset({
     'hlsl-milkdrop',
+    'glsl-texture2d',
     'shadertoy-multi-channel',
     'shadertoy-unrepresentable-channel',
     'isf-multiple-image-inputs',
     'too-many-parameters',
+    'missing-entry-point',
 })
 
 

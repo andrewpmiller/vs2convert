@@ -22,13 +22,16 @@ import json
 import uuid as _uuid
 
 from .gates import NON_FORCEABLE
-from .textutil import code_only
+from .textutil import code_only, ENGINE_VARS, UNIFORM_NAME_RE
 
 MAX_PARAMS = 7
 SPEED_KEYWORDS = ('speed', 'rate', 'frequency', 'freq')
 
-ENGINE_VARS = {'resolution', 'time', 'texCoord', 'color', 'alpha',
-               'imageTex', 'imageResolution', 'fftTex'}
+# Longest UNVERIFIED marker body written into a .frag, before the trailing
+# "...". The terminal keeps the full paragraph; the file gets the fact and
+# the subject.
+_UNVERIFIED_MARKER_MAX = 100
+
 GLSL_TYPES = ('float', 'vec2', 'vec3', 'vec4', 'int', 'bool',
               'mat2', 'mat3', 'mat4')
 
@@ -70,6 +73,17 @@ def _snake(name: str) -> str:
     if s[0].isdigit():
         s = '_' + s
     return s
+
+
+def _referenced(name: str, code: str) -> bool:
+    r"""True when `name` is an identifier in `code`, which must already have
+    comments and string literals stripped (`code_only`). A declared knob the
+    body never reads is a dead slider; the external validator rejects it, so
+    the knob is dropped with a warning.
+
+    The `(?<!\w.)` guard is the one the mouse-axis and rename passes use: a
+    knob named `x` must not be "referenced" by `uv.x`."""
+    return bool(re.search(r'(?<![\w.])' + re.escape(name) + r'\b', code))
 
 
 def _find_manifest_params(source: str) -> dict:
@@ -519,6 +533,55 @@ def _build_manifest(params: list, shader_name: str) -> tuple:
 # format-specific body transforms
 # ---------------------------------------------------------------------------
 
+def _params_from(raw_params: dict, body: str, report: dict) -> tuple:
+    """Normalise candidate parameters into manifest entries.
+
+    Shared by the Shadertoy and GLSLSandbox paths: snake_case, engine-name
+    collisions, the 0..1 clamp, speed baking (rule 4), the dead-knob drop, and
+    the body renames the snake_case needs. The caller supplies the default:
+    a manifest states one, a GLSLSandbox uniform does not.
+    """
+    params = []
+    seen = set()
+    renames = {}
+    for name, info in raw_params.items():
+        clean = _snake(name)
+        # two source names can snake-case onto one (fooBar and foo_bar both
+        # become foo_bar) and the external validator rejects duplicate
+        # manifest names, so a collision gets an _amt suffix, as on the ISF
+        # path. test_engine.SnakeCaseCollisionTests.
+        while clean in seen or clean in ENGINE_VARS:
+            clean += '_amt'
+        seen.add(clean)
+        default = min(1.0, max(0.0, float(info['default'])))
+        if any(kw in clean for kw in SPEED_KEYWORDS):
+            body = re.sub(r'\b' + re.escape(name) + r'\b',
+                          _fmt_num(info['default']), body)
+            report['baked'].append(
+                f"{name} -> {_fmt_num(info['default'])} (speed baked per rule 4)")
+            continue
+        if not _referenced(name, code_only(body)):
+            report['warnings'].append(
+                f"param '{name}' dropped: not referenced in the shader body "
+                "(dead knob)")
+            continue
+        if default != float(info['default']):
+            report['warnings'].append(
+                f"param '{clean}': default {info['default']} clamped to "
+                f"{default} (knob range 0..1)")
+        if clean != name:
+            renames[name] = clean
+        params.append({'name': clean, 'default': default})
+    if renames:
+        # one pass over every rename: per-name subs in sequence let a later
+        # rename re-rename an earlier one's references (fooBar -> foo_bar,
+        # then foo_bar -> foo_bar_amt, would clobber the first knob's uses).
+        # test_engine.SnakeCaseCollisionTests.
+        body = re.sub(r'\b(?:%s)\b' % '|'.join(re.escape(n) for n in renames),
+                      lambda m: renames[m.group(0)], body)
+    return body, params
+
+
 def _convert_shadertoy(source: str, report: dict, meta: dict = None) -> tuple:
     """Returns (body, manifest_params)."""
     raw_params = _find_manifest_params(source)
@@ -718,39 +781,7 @@ def _convert_shadertoy(source: str, report: dict, meta: dict = None) -> tuple:
     body = _rewrite_output(body)
     body = _ensure_precision(body)
 
-    params = []
-    seen = set()
-    renames = {}
-    for name, info in raw_params.items():
-        clean = _snake(name)
-        # two source names can snake-case onto one (fooBar and foo_bar both
-        # become foo_bar) and the external validator rejects duplicate
-        # manifest names, so a collision gets an _amt suffix, as on the ISF
-        # path. test_engine.SnakeCaseCollisionTests.
-        while clean in seen or clean in ENGINE_VARS:
-            clean += '_amt'
-        seen.add(clean)
-        default = min(1.0, max(0.0, float(info['default'])))
-        if any(kw in clean for kw in SPEED_KEYWORDS):
-            body = re.sub(r'\b' + re.escape(name) + r'\b',
-                          _fmt_num(info['default']), body)
-            report['baked'].append(
-                f"{name} -> {_fmt_num(info['default'])} (speed baked per rule 4)")
-            continue
-        if default != float(info['default']):
-            report['warnings'].append(
-                f"param '{clean}': default {info['default']} clamped to "
-                f"{default} (knob range 0..1)")
-        if clean != name:
-            renames[name] = clean
-        params.append({'name': clean, 'default': default})
-    if renames:
-        # one pass over every rename: per-name subs in sequence let a later
-        # rename re-rename an earlier one's references (fooBar -> foo_bar,
-        # then foo_bar -> foo_bar_amt, would clobber the first knob's uses).
-        # test_engine.SnakeCaseCollisionTests.
-        body = re.sub(r'\b(?:%s)\b' % '|'.join(re.escape(n) for n in renames),
-                      lambda m: renames[m.group(0)], body)
+    body, params = _params_from(raw_params, body, report)
 
     for _ax in mouse_axes:
         if not any(p['name'] == _ax for p in params):
@@ -770,18 +801,24 @@ def _convert_shadertoy(source: str, report: dict, meta: dict = None) -> tuple:
 def _convert_glslsandbox(source: str, report: dict, meta: dict = None) -> tuple:
     """uniform time/resolution/mouse style source."""
     body = _strip_uniforms(source)
+    # The declarations are stripped, so a non-engine uniform the body still
+    # reads must reach the manifest or the output names an undeclared
+    # identifier. There is no declared default or range, so each starts at
+    # 0.5 - the same value the mouse-axis knobs use. `mouse` is not a knob:
+    # the pass below rewrites it to the x/y pan, the same as on Shadertoy.
+    # _params_from applies the snake_case, clamp and dead-knob rules.
+    _raw = {_n: {'default': 0.5}
+            for _n in UNIFORM_NAME_RE.findall(source)
+            if _n not in ENGINE_VARS and _n != 'mouse'}
     if re.search(r'\bsurfacePosition\b', body):
         body = re.sub(
             r'\bsurfacePosition\b',
             'vec2(texCoord.x, texCoord.y * resolution.y / resolution.x)',
             body)
-    if re.search(r'\bmouse\b', body, re.IGNORECASE):
+    wants_mouse = bool(re.search(r'\bmouse\b', body, re.IGNORECASE))
+    if wants_mouse:
         body = re.sub(r'\bmouse\b', 'vec2(x, y)', body)
         report['warnings'].append("mouse -> vec2(x, y) pan parameters")
-        pan_params = [{'name': 'x', 'default': 0.5},
-                      {'name': 'y', 'default': 0.5}]
-    else:
-        pan_params = []
     body = _rename_shadowed_engine_vars(body)
     body = re.sub(r'\bgl_FragColor\b', 'fragColor', body)
     body = _rewrite_output(body)
@@ -789,7 +826,12 @@ def _convert_glslsandbox(source: str, report: dict, meta: dict = None) -> tuple:
     if not re.search(r'\bvoid\s+main\s*\(', body):
         raise ConversionError("no main() entry point found",
                               gate='missing-entry-point')
-    return body, pan_params
+    body, knobs = _params_from(_raw, body, report)
+    # A pan axis never overwrites a real knob of the same name.
+    pan_params = [{'name': _ax, 'default': 0.5}
+                  for _ax in ('x', 'y')
+                  if wants_mouse and not any(p['name'] == _ax for p in knobs)]
+    return body, knobs + pan_params
 
 
 
@@ -852,7 +894,7 @@ def _convert_isf(source: str, report: dict, meta: dict = None) -> tuple:
 
     # Non-ISF GLSL texture calls. Genuinely unrepresentable: these imply a
     # multi-pass merge, which VS-2 does not have.
-    if re.search(r'\btexture2D\s*\(|\btex2D\s*\(', source):
+    if re.search(r'\btexture2D\s*\(|\btex2D\s*\(', code_only(source)):
         raise ConversionError(
             "bundled texture input (texture2D/tex2D): hard gate; convert by "
             "hand", gate='glsl-texture2d')
@@ -1204,6 +1246,20 @@ def _convert_isf(source: str, report: dict, meta: dict = None) -> tuple:
     if not re.search(r'\bvoid\s+main\s*\(', body):
         raise ConversionError("no main() entry point found",
                               gate='missing-entry-point')
+    # A knob can lose its only use during the rewrites above (e.g. an alpha
+    # argument the coloredPixels output rewrite replaces). Drop it now and warn
+    # so the validator never sees a dead slider. Synthetic pan knobs (_orig
+    # absent) are used by construction; an image input never reaches here.
+    _code = code_only(body)
+    _kept = []
+    for p in manifest:
+        if p.get('_orig') is not None and not _referenced(p['name'], _code):
+            report['warnings'].append(
+                f"param '{p['_orig']}' dropped: not referenced in the shader "
+                "body (dead knob)")
+            continue
+        _kept.append(p)
+    manifest = _kept
     for p in manifest:
         p.pop('_lo', None)
         p.pop('_hi', None)
@@ -1215,6 +1271,22 @@ def _convert_isf(source: str, report: dict, meta: dict = None) -> tuple:
 # ---------------------------------------------------------------------------
 # public API
 # ---------------------------------------------------------------------------
+
+def _unverified_marker(warnings: list) -> str:
+    """One-line `// UNVERIFIED:` comment for the .frag, or ''.
+
+    The terminal prints the whole paragraph. The file gets the fact and the
+    subject - the reader who closes the terminal and opens the .frag in VS 2
+    otherwise has no trace of the doubt. Capped on a word boundary.
+    """
+    for w in warnings:
+        if w.startswith('UNVERIFIED'):
+            text = re.sub(r'^UNVERIFIED:\s*', '', w.split('. ')[0].rstrip('.'))
+            if len(text) > _UNVERIFIED_MARKER_MAX:
+                text = text[:_UNVERIFIED_MARKER_MAX].rsplit(' ', 1)[0] + '...'
+            return '// UNVERIFIED: %s\n\n' % text
+    return ''
+
 
 def _forced_fallback(source: str, report: dict) -> tuple:
     """Best-effort body when --force overrides a hard gate.
@@ -1246,7 +1318,9 @@ def convert(source: str, fmt: str, shader_name: str,
 
     # Scan code with comments blanked: a comment naming frac()/lerp() is
     # documentation of the original, not unconverted HLSL.
-    if re.search(r'\b(frac|lerp|tex2D|texture2D)\s*\(', code_only(source)):
+    # ISF takes texture2D through _convert_isf, which labels it glsl-texture2d.
+    _hlsl_texture = r'|tex2D|texture2D' if fmt != 'ISF' else ''
+    if re.search(r'\b(frac|lerp%s)\s*\(' % _hlsl_texture, code_only(source)):
         raise ConversionError(
             "HLSL/bundled-texture source (MilkDrop): multi-pass merge is not "
             "automated; convert it by hand", gate='hlsl-milkdrop')
@@ -1275,8 +1349,15 @@ def convert(source: str, fmt: str, shader_name: str,
             "broken. Treat it as a starting point for a manual conversion, "
             "not as a working shader.")
         body, params = _forced_fallback(source, report)
+        # The fallback renames; it cannot invent an entry point. Without this,
+        # a forceable gate is a back door around missing-entry-point: the
+        # output draws nothing and the run reports ok.
+        if not re.search(r'\b(?:mainImage|main)\s*\(', code_only(body)):
+            raise ConversionError(
+                "no mainImage() or main() entry point found",
+                gate='missing-entry-point')
     header, manifest = _build_manifest(params, shader_name)
     report['params'] = params[:MAX_PARAMS]
     report['manifest'] = manifest
-    report['frag'] = header + body
+    report['frag'] = header + _unverified_marker(report['warnings']) + body
     return report

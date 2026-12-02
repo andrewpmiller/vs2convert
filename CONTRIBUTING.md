@@ -24,16 +24,16 @@ not merged; `git rebase --signoff` fixes a branch retroactively.
 
 ## Development
 
-The package supports Python >= 3.10, and is developed and tested on 3.14.
+The package supports Python >= 3.10, and is developed and tested on 3.13.
 
 ```
-/opt/homebrew/bin/python3.14 -m venv .venv
-.venv/bin/pip install -e ".[dev]"
-.venv/bin/pytest
+uv venv --python 3.13 .venv
+uv pip install -e ".[dev]"
+.venv/bin/python -m pytest
 ```
 
 Rendering verification additionally needs the `render` extra:
-`.venv/bin/pip install -e ".[dev,render]"`.
+`uv pip install -e ".[dev,render]"`.
 
 ## Git hooks
 

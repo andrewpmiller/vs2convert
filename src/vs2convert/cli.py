@@ -14,7 +14,7 @@ import textwrap
 from pathlib import Path
 from urllib.parse import urlencode
 
-from . import api
+from . import __version__, api
 from .core.detector import detect_format
 from .core.report import Reporter
 from .core.shadertoy_meta import load_meta
@@ -70,6 +70,8 @@ Examples:
                         help="Exit 5 if the conversion is only UNVERIFIED")
     parser.add_argument("-v", "--verbose", action="store_true",
                         help="Show every step and the full text of each note")
+    parser.add_argument("--version", action="version",
+                        version="%(prog)s " + __version__)
     args = parser.parse_args()
 
     # --dry-run's contract is `the shader on stdout`, so the run's own

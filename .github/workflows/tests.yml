@@ -1,0 +1,101 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        include:
+          - python-version: "3.13"
+            extras: "dev,render"
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[${{ matrix.extras || 'dev' }}]"
+
+      - name: Import the render extra
+        if: matrix.extras
+        run: python -c "import moderngl, numpy, PIL"
+
+      - name: Test
+        run: pytest -q
+
+  artifact:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Build and check
+        run: |
+          python -m build
+          twine check dist/*
+
+      - name: The sdist carries no test suite
+        run: |
+          test -z "$(tar tzf dist/*.tar.gz | grep 'tests/')" || {
+            echo "tests/ is back in the sdist; see ticket 07"; exit 1; }
+
+      - name: Install the wheel in a fresh venv
+        run: |
+          python -m venv "$RUNNER_TEMP/wheel-venv"
+          "$RUNNER_TEMP/wheel-venv/bin/pip" install dist/*.whl pytest
+
+      - name: The wheel does not import the checkout
+        run: |
+          "$RUNNER_TEMP/wheel-venv/bin/python" - <<'PY'
+          import os
+          import sysconfig
+          import vs2convert
+
+          path = os.path.abspath(vs2convert.__file__)
+          print(path)
+          site = sysconfig.get_paths()["purelib"]
+          assert path.startswith(site + os.sep), (
+              "%s is not under %s" % (path, site))
+          PY
+
+      - name: The CLI runs from the wheel
+        run: |
+          "$RUNNER_TEMP/wheel-venv/bin/vs2convert" --help
+          wheel=$(ls dist/*.whl)
+          expected=$(basename "$wheel" | cut -d- -f2)
+          printed=$("$RUNNER_TEMP/wheel-venv/bin/vs2convert" --version |
+                    awk '{print $2}')
+          test "$printed" = "$expected" || {
+            echo "--version printed $printed, wheel is $expected"; exit 1; }
+
+      - name: Convert one fixture
+        run: |
+          out="$RUNNER_TEMP/aspect_ratio_xy.frag"
+          "$RUNNER_TEMP/wheel-venv/bin/vs2convert" \
+            tests/fixtures/reference/aspect_ratio_xy.fs "$out"
+          test -s "$out"
+
+      - name: Test the checkout against the installed wheel
+        run: "$RUNNER_TEMP/wheel-venv/bin/python" -m pytest -q

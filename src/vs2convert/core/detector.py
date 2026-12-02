@@ -7,7 +7,7 @@ Bundled rules from validate_shader.py and golden examples.
 import json
 import re
 
-from .textutil import code_only
+from .textutil import code_only, ENGINE_VARS, ENGINE_VAR_RE, UNIFORM_NAME_RE
 
 
 # --- Detection Patterns ---
@@ -64,9 +64,6 @@ def detect_format(source: str) -> dict:
     if HLSL_LERP_RE.search(code):
         errors.append("Contains HLSL function 'lerp()' (use 'mix()' in GLSL)")
         error_gates.append('hlsl-milkdrop')
-    if HLSL_TEXTURE2D_RE.search(code):
-        errors.append("Contains HLSL function 'texture2D()' or 'tex2D()' (use 'texture()' in GLSL)")
-        error_gates.append('hlsl-milkdrop')
     if HLSL_API_RE.search(code):
         errors.append("Contains HLSL/Shader Model syntax (SV_Target, Texture2D or technique)")
         error_gates.append('hlsl-milkdrop')
@@ -75,8 +72,6 @@ def detect_format(source: str) -> dict:
         error_gates.append('hlsl-milkdrop')
     
     # Check for engine variable redeclaration
-    ENGINE_VARS = ['resolution', 'time', 'texCoord', 'color', 'alpha', 'imageTex', 'imageResolution', 'fftTex']
-    ENGINE_VAR_RE = re.compile(r'^(float|vec2|vec3|vec4|int|mat2|mat3|sampler2D)\s+(' + '|'.join(ENGINE_VARS) + r')\b')
     for i, line in enumerate(code.split('\n'), 1):
         if line and not line[0].isspace() and ENGINE_VAR_RE.match(line):
             errors.append(f"Line {i}: redeclares engine var '{ENGINE_VAR_RE.match(line).group(2)}' at global scope")
@@ -122,6 +117,12 @@ def detect_format(source: str) -> dict:
     # MilkDrop check (HLSL functions present)
     elif HLSL_FRACTION_RE.search(code) or HLSL_LERP_RE.search(code) or HLSL_TEXTURE2D_RE.search(code):
         format_name = "MilkDrop"
+
+    # texture2D/tex2D: an ISF body is labelled glsl-texture2d, matching
+    # generator.convert (ISF reaches _convert_isf's check). Elsewhere it is HLSL.
+    if HLSL_TEXTURE2D_RE.search(code):
+        errors.append("Contains texture2D()/tex2D() (use 'texture()' in GLSL)")
+        error_gates.append('glsl-texture2d' if format_name == 'ISF' else 'hlsl-milkdrop')
     
     return {
         "format": format_name,
@@ -208,14 +209,15 @@ def _extract_parameters(source: str) -> list:
                       if isinstance(p, dict) and p.get('name')]
             break
 
-    # Fallback: extract from code (uniform declarations)
+    # Fallback: extract from code (uniform declarations). An engine variable
+    # is supplied by VS 2, so it is never a manifest entry: counting
+    # `uniform float time;` against the 7-parameter budget declined sources
+    # that emitted six knobs.
     if not params:
-        uniform_re = re.compile(
-            r'uniform\s+(?:float|vec2|vec3|vec4|int|mat2|mat3|sampler2D)\s+(\w+)')
-        for match in uniform_re.finditer(source):
-            name = match.group(1)
-            if name not in params:
-                params.append(name)
+        for name in UNIFORM_NAME_RE.findall(source):
+            if name in ENGINE_VARS or name in params:
+                continue
+            params.append(name)
 
     return params
 

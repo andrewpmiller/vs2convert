@@ -252,6 +252,19 @@ class SuitabilityGateTests(unittest.TestCase):
                              'suitable/errors disagree for: %r' % src[:40])
 
 
+class CommentedTextureCallTests(unittest.TestCase):
+    """A comment naming texture2D is documentation, not a bundled texture."""
+
+    def test_converted_comment_only_texture2d_passes_validation(self):
+        from vs2convert.core.generator import convert
+        src = ('/*{"INPUTS": [{"NAME": "Zoom", "TYPE": "float",'
+               ' "DEFAULT": 0.5, "MIN": 0.0, "MAX": 1.0}]}*/\n'
+               '// original used texture2D(tex, uv) here\n'
+               'void main() { gl_FragColor = vec4(Zoom); }\n')
+        frag = convert(src, 'ISF', 'probe')['frag']
+        self.assertEqual(run_validation(frag, 'probe')['errors'], [])
+
+
 class CoordinateSetupTests(unittest.TestCase):
     """The coordinate-setup warning must accept every spelling that appears in
     the shipped corpus, and nothing that is not an aspect correction."""
@@ -276,6 +289,15 @@ class CoordinateSetupTests(unittest.TestCase):
                     'uv.y *= resolution.y / resolution.y;']:
             with self.subTest(src=src):
                 self.assertFalse(_has_coordinate_setup(src))
+
+    def test_converted_file_with_ratio_correction_is_recognised(self):
+        """Real file through the converter: fails at v0.1.2, passes at 0.1.3."""
+        from vs2convert.core.generator import convert
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            'fixtures', 'reference', 'aspect_ratio_xy.fs')
+        with open(path, encoding='utf-8') as fh:
+            frag = convert(fh.read(), 'ISF', 'probe')['frag']
+        self.assertTrue(_has_coordinate_setup(frag))
 
     def test_uncorrected_body_is_not_recognised(self):
         self.assertFalse(_has_coordinate_setup(

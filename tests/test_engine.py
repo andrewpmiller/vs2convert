@@ -10,6 +10,7 @@ import unittest
 import vs2convert
 from vs2convert.core.detector import detect_format
 from vs2convert.core.generator import convert, ConversionError
+from vs2convert.core.textutil import code_only
 
 PACKAGE_DIR = os.path.dirname(os.path.abspath(vs2convert.__file__))
 
@@ -108,7 +109,12 @@ class ConvertShadertoyTests(unittest.TestCase):
     def test_speed_param_baked_not_in_manifest(self):
         result = convert(SHADERTOY, 'Shadertoy', 'probe')
         names = [p['name'] for p in result['params']]
-        self.assertIn('detail', names)
+        # `detail` is declared but the SHADERTOY body never reads it: the
+        # converter drops the dead parameter and warns (conversion-guide.md
+        # rule 9: "A dead parameter is a lie with a knob.").
+        self.assertNotIn('detail', names)
+        self.assertTrue(any("'detail'" in w and 'dropped' in w
+                            for w in result['warnings']))
         self.assertNotIn('speed', names)
         self.assertTrue(any('speed' in b for b in result['baked']))
 
@@ -159,6 +165,46 @@ class ConvertIsfTests(unittest.TestCase):
         # Zoom default 3.0 in [1,6] -> knob 0.4, body keeps absolute range
         self.assertIn('(1 + zoom * (6 - 1))', frag.replace('.0', ''))
 
+    def test_unread_input_is_dropped_and_named_as_declared(self):
+        """conversion-guide.md rule 9: a knob the body never reads is a dead
+        slider. The ISF path drops it after the output rewrite and warns with
+        the DECLARED name, not the snake-cased manifest name, so the user can
+        match the warning to the input they wrote."""
+        r = convert(
+            '/*{"INPUTS": [{"NAME": "Alpha Amt", "TYPE": "float",'
+            ' "DEFAULT": 0.5, "MIN": 0, "MAX": 1}]}*/'
+            ' void main(){ gl_FragColor = vec4(0.0); }', 'ISF', 'probe')
+        self.assertEqual([], r['params'])
+        self.assertTrue(any("'Alpha Amt'" in w and 'dropped' in w
+                            for w in r['warnings']), r['warnings'])
+
+    def test_a_dot_member_does_not_count_as_a_reference(self):
+        """A knob named `X` is not read by `gl_FragCoord.x`. Without the
+        lookbehind guard the drop rule kept it and shipped a dead slider with
+        no warning; the guard is the one the mouse-axis drop already uses."""
+        r = convert(
+            '/*{"INPUTS": [{"NAME": "X", "TYPE": "float",'
+            ' "DEFAULT": 0.5, "MIN": 0, "MAX": 1}]}*/'
+            ' void main(){ gl_FragColor = vec4(gl_FragCoord.x / 100.0); }',
+            'ISF', 'probe')
+        self.assertEqual([], r['params'])
+        self.assertTrue(any("'X'" in w and 'dropped' in w
+                            for w in r['warnings']), r['warnings'])
+
+    def test_source_alpha_control_is_reported_when_the_rewrite_kills_it(self):
+        """VS-2 procedural transparency is the coloredPixels convention, so a
+        source alpha argument cannot survive the output rewrite. The input
+        becomes a dead parameter: it must be dropped AND the user told,
+        because the render loses the source's transparency control."""
+        r = convert(
+            '/*{"INPUTS": [{"NAME": "Transparency", "TYPE": "float",'
+            ' "DEFAULT": 1.0, "MIN": 0, "MAX": 1}]}*/'
+            ' void main(){ vec3 col = vec3(0.5);'
+            ' gl_FragColor = vec4(col, Transparency); }', 'ISF', 'probe')
+        self.assertEqual([], r['params'])
+        self.assertTrue(any("'Transparency'" in w and 'dropped' in w
+                            for w in r['warnings']), r['warnings'])
+
     def test_speed_input_baked(self):
         result = convert(ISF, 'ISF', 'probe')
         names = [p['name'] for p in result['params']]
@@ -188,7 +234,8 @@ class ConvertIsfTests(unittest.TestCase):
             '"MIN": 0.0, "MAX": 1.0}' % i for i in range(10))
         src = '/*{\n "INPUTS": [%s]\n}*/\nvoid main() {\n' % inputs
         src += '    vec2 uv = gl_FragCoord.xy / RENDERSIZE.xy;\n'
-        src += '    float v = uv.x;\n'
+        src += '    float v = uv.x + %s;\n' % ' + '.join(
+            'Level%d' % i for i in range(10))
         src += '    gl_FragColor = vec4(v, v, v, 1.0);\n}\n'
 
         result = convert(src, 'ISF', 'probe')
@@ -333,7 +380,8 @@ class ShadertoyChannelUncertaintyTests(unittest.TestCase):
         case of a single user-supplied image."""
         frag = convert(self.SRC, 'Shadertoy', 'p')['frag']
         self.assertIn('imageTex', frag)
-        self.assertNotRegex(frag, r'\biChannel[0-3]\b')
+        # Code, not comments: the UNVERIFIED marker names iChannel0 on purpose.
+        self.assertNotRegex(code_only(frag), r'\biChannel[0-3]\b')
 
     def test_shader_already_using_image_tex_is_not_flagged(self):
         report = convert('void main() { fragColor = texture(imageTex, texCoord); }',
@@ -990,6 +1038,19 @@ class HardGateTests(unittest.TestCase):
             convert(ISF_IMPORTED, 'ISF', 'probe')
         self.assertIn('IMPORTED', str(ctx2.exception))
 
+    def test_isf_texture2d_is_labelled_glsl_texture2d(self):
+        with self.assertRaises(ConversionError) as ctx:
+            convert(ISF_BUNDLED_TEXTURE, 'ISF', 'probe')
+        self.assertEqual(ctx.exception.gate, 'glsl-texture2d')
+
+    def test_texture2d_in_comment_only_converts(self):
+        """A comment naming texture2D is not a texture call (gates.py allows)."""
+        src = ('/*{"INPUTS": [{"NAME": "Zoom", "TYPE": "float", "DEFAULT": 0.5,'
+               ' "MIN": 0.0, "MAX": 1.0}]}*/\n'
+               '// original used texture2D(tex, uv) here\n'
+               'void main() { gl_FragColor = vec4(Zoom); }\n')
+        self.assertTrue(convert(src, 'ISF', 'probe')['frag'])
+
     def test_hlsl_rejected(self):
         with self.assertRaises(ConversionError):
             convert('void main(){ float x = frac(1.0); }', 'PlainGLSL', 'p')
@@ -1010,7 +1071,8 @@ class HardGateTests(unittest.TestCase):
         report = convert(src, 'Shadertoy', 'p')
         frag = report['frag']
         self.assertIn('imageTex', frag)
-        self.assertNotRegex(frag, r'\biChannel[0-3]\b')
+        # Code, not comments: the UNVERIFIED marker names iChannel0 on purpose.
+        self.assertNotRegex(code_only(frag), r'\biChannel[0-3]\b')
         self.assertTrue(any('imageTex' in w for w in report['warnings']),
                         'must warn that an image is required in VS-2')
 
@@ -1025,6 +1087,150 @@ class HardGateTests(unittest.TestCase):
         self.assertIn('iChannel', str(ctx.exception))
 
 
+class UnverifiedMarkerTests(unittest.TestCase):
+    """README: "the output is marked". Only the terminal was.
+
+    The marker sits between the manifest and the body - a comment, so the
+    validator ignores it - so the doubt survives the terminal and reaches the
+    person who loads the file in VS 2.
+    """
+
+    SRC = ('void mainImage(out vec4 f, in vec2 c){'
+           ' f = vec4(texture(iChannel0, c / 9.0).rgb, 1.0); }')
+    PLAIN = ('void mainImage(out vec4 f, in vec2 c){'
+             ' f = vec4(c / 9.0, 0.0, 1.0); }')
+
+    def _marker(self, frag):
+        lines = [l for l in frag.splitlines() if l.startswith('// UNVERIFIED:')]
+        self.assertEqual(len(lines), 1, frag)
+        return lines[0]
+
+    def test_marker_names_the_channel_after_the_manifest(self):
+        frag = convert(self.SRC, 'Shadertoy', 'p')['frag']
+        marker = self._marker(frag)
+        self.assertIn('iChannel0', marker)
+        self.assertGreater(frag.index(marker), frag.index('*/'),
+                           'the marker must follow the manifest')
+
+    def test_marker_is_one_line_not_the_warning_paragraph(self):
+        from vs2convert.core.generator import _UNVERIFIED_MARKER_MAX
+        report = convert(self.SRC, 'Shadertoy', 'p')
+        marker = self._marker(report['frag'])
+        full = [w for w in report['warnings'] if w.startswith('UNVERIFIED')][0]
+        self.assertLessEqual(
+            len(marker),
+            len('// UNVERIFIED: ') + _UNVERIFIED_MARKER_MAX + len('...'))
+        self.assertNotIn(full, report['frag'],
+                         'the .frag must not carry the whole paragraph')
+
+    def test_confirmed_channel_has_no_marker(self):
+        frag = convert(self.SRC, 'Shadertoy', 'p', meta={
+            'channels': {'iChannel0': {'sampler': 'texture'}}})['frag']
+        self.assertNotIn('UNVERIFIED', frag)
+
+    def test_source_without_the_warning_has_no_marker(self):
+        frag = convert(self.PLAIN, 'Shadertoy', 'p')['frag']
+        self.assertNotIn('UNVERIFIED', frag)
+
+    def test_marked_file_passes_the_validator(self):
+        from vs2convert.validators.validator import run_validation
+        frag = convert(self.SRC, 'Shadertoy', 'p')['frag']
+        check = run_validation(frag, 'p')
+        self.assertTrue(check['passed'], check['errors'])
+
+
+class EngineVarBudgetTests(unittest.TestCase):
+    """A VS-2 engine variable is not a parameter.
+
+    The budget is seven manifest entries. Without a JSON manifest the count
+    fell back to every `uniform` line, so a GLSLSandbox source with 6 knobs
+    plus `uniform float time;` and `uniform vec2 resolution;` declined at
+    "8 (max 7)" - a count of declarations, not of knobs.
+    """
+
+    @staticmethod
+    def _source(knobs):
+        decls = ''.join('uniform float %s;\n' % k for k in knobs)
+        decls += ('uniform float time;\n'
+                  'uniform vec2 resolution;\n'
+                  'uniform sampler2D imageTex;\n')
+        total = ' + '.join(knobs) if knobs else '0.0'
+        return (decls +
+                'void main() {\n'
+                '    vec2 uv = gl_FragCoord.xy / resolution.xy;\n'
+                '    gl_FragColor = vec4(vec3(%s) * time * texture(imageTex, uv).r, 1.0);\n'
+                '}\n' % total)
+
+    def _params(self, knobs):
+        from vs2convert.api import convert as api_convert
+        r = api_convert(self._source(knobs))
+        self.assertTrue(r.ok, r.rejections)
+        return [p['name'] for p in r.manifest['parameters']]
+
+    def test_six_knobs_plus_engine_uniforms_convert(self):
+        names = self._params('abcdef')
+        self.assertEqual(names, list('abcdef'))
+        for engine in ('time', 'resolution'):
+            self.assertNotIn(engine, names)
+
+    def test_seven_knobs_plus_engine_uniforms_convert(self):
+        # Seven is the boundary: with `time`, `resolution` and `imageTex` also
+        # declared, any one of them counting would push this to 8 and decline.
+        self.assertEqual(len(self._params('abcdefg')), 7)
+
+    def test_eight_knobs_still_decline(self):
+        from vs2convert.core.detector import check_suitability
+        verdict = check_suitability(self._source('abcdefgh'))
+        self.assertIn('too-many-parameters', verdict['error_gates'])
+        self.assertTrue(any('8 (max 7)' in e for e in verdict['errors']),
+                        verdict['errors'])
+
+    def test_redeclaration_fires_on_its_own_gate_not_the_budget(self):
+        """The two checks read the same names; prove they did not merge."""
+        from vs2convert.core.detector import check_suitability
+        verdict = check_suitability('vec2 resolution;\n'
+                                    + self._source('abcdef'))
+        self.assertIn('engine-var-redeclaration', verdict['error_gates'])
+        self.assertNotIn('too-many-parameters', verdict['error_gates'])
+
+    def test_detector_and_validator_share_one_list(self):
+        """One list, imported in both places - a name added once applies
+        twice. A pasted second copy fails this identity check."""
+        from vs2convert.core import textutil, detector
+        from vs2convert.validators import validator
+        self.assertIs(detector.ENGINE_VARS, textutil.ENGINE_VARS)
+        self.assertIs(validator.ENGINE_VARS, textutil.ENGINE_VARS)
+
+    def test_camelcase_uniform_is_renamed_to_snake_case(self):
+        """A source name is not a manifest name: `Zoom` fails the validator's
+        snake_case rule. The GLSLSandbox knobs go through the same normaliser
+        as the Shadertoy ones, so the rename lands on the body too."""
+        from vs2convert.api import convert as api_convert
+        r = api_convert(self._source(['Zoom']))
+        self.assertTrue(r.ok, r.rejections)
+        self.assertEqual([p['name'] for p in r.manifest['parameters']],
+                         ['zoom'])
+        self.assertIn('zoom', r.frag)
+        self.assertNotIn('Zoom', r.frag)
+
+    def test_mouse_is_the_pan_not_a_knob(self):
+        """`mouse` is rewritten to the x/y pan; a declared `uniform vec2
+        mouse;` used to become a dead third knob, and a real knob named x
+        used to appear twice."""
+        from vs2convert.api import convert as api_convert
+        src = ('uniform vec2 mouse;\n'
+               'uniform float x;\n'
+               'uniform vec2 resolution;\n'
+               'void main() {\n'
+               '    vec2 uv = gl_FragCoord.xy / resolution.xy;\n'
+               '    gl_FragColor = vec4(vec3(x) + mouse.xyx, 1.0) * vec4(uv, uv);\n'
+               '}\n')
+        r = api_convert(src)
+        self.assertTrue(r.ok, r.rejections)
+        names = [p['name'] for p in r.manifest['parameters']]
+        self.assertEqual(names, ['x', 'y'], names)
+
+
 class MouseBudgetTests(unittest.TestCase):
     """Over-budget iMouse axis drop (generator._convert_shadertoy)."""
 
@@ -1034,7 +1240,7 @@ class MouseBudgetTests(unittest.TestCase):
  {"name":"g","default":0.5}]}*/
 void mainImage(out vec4 fragColor, in vec2 fragCoord){
   vec2 uv = fragCoord / iResolution.xy;
-  float m = iMouse.x / iResolution.x;
+  float m = iMouse.x / iResolution.x + a + b + c + d + e + f + g;
   fragColor = vec4(uv, m, 1.0);
 }
 '''

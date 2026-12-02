@@ -20,9 +20,14 @@ SHADERTOY_TWO_CHANNELS = (
 
 HLSL = 'float4 main(float2 uv) : SV_Target { return float4(frac(uv), 0, 1); }'
 
-REDECL = ('uniform vec2 resolution;\n'
-          'void mainImage(out vec4 f, in vec2 c){'
-          ' f = vec4(c / resolution, 0.0, 1.0); }')
+REDECL = ('vec2 resolution;\n'
+          'void main() { fragColor = vec4(resolution, 0.0, 1.0); }\n')
+
+# An ISF whose manifest does not parse: forceable, and the forced body still
+# passes the validator. A no-entry-point source is NOT usable here - that gate
+# is non-forceable.
+BORKED_ISF = ('/*{"INPUTS": [ broken }*/\n'
+              'void main() { fragColor = vec4(0.5, 0.2, 0.7, 1.0); }\n')
 
 ISF_TWO_IMAGES = '''/*{
   "INPUTS": [
@@ -140,8 +145,9 @@ class NeverRaisesTests(unittest.TestCase):
         inputs = ', '.join(
             '{"NAME": "k%d", "TYPE": "float", "DEFAULT": 0.5,'
             ' "MIN": 0, "MAX": 1}' % i for i in range(9))
+        body = ' + '.join('k%d' % i for i in range(9))
         src = ('/*{"INPUTS": [%s]}*/'
-               ' void main(){ gl_FragColor = vec4(k8); }' % inputs)
+               ' void main(){ gl_FragColor = vec4(%s); }' % (inputs, body))
         r = convert(src)
         self.assertTrue(r.ok, r.rejections)
         self.assertEqual(7, len(r.params))
@@ -150,7 +156,7 @@ class NeverRaisesTests(unittest.TestCase):
 
 class ForceTests(unittest.TestCase):
     def test_force_marks_the_result_forced(self):
-        r = convert(REDECL, force=True)
+        r = convert(BORKED_ISF, force=True)
         self.assertTrue(r.ok, r.rejections)
         self.assertTrue(any('FORCED' in w for w in r.warnings))
 
@@ -188,13 +194,13 @@ class ValidationFlagTests(unittest.TestCase):
     def test_validate_false_skips_structural_validation(self):
         """--force leaves a body the validator rejects; validate=False is
         the documented way to get that body back as data."""
-        strict = convert(NO_ENTRY_ISF, force=True)
+        strict = convert(REDECL, force=True)
         self.assertFalse(strict.ok)
         self.assertEqual('structural-validation', strict.rejections[0].gate)
 
-        loose = convert(NO_ENTRY_ISF, force=True, validate=False)
+        loose = convert(REDECL, force=True, validate=False)
         self.assertTrue(loose.ok)
-        self.assertIn('varying', loose.frag)
+        self.assertIn('resolution', loose.frag)
 
 
 if __name__ == '__main__':
