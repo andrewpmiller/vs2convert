@@ -293,8 +293,8 @@ class CoordinateSetupTests(unittest.TestCase):
     def test_converted_file_with_ratio_correction_is_recognised(self):
         """Real file through the converter: fails at v0.1.2, passes at 0.1.3."""
         from vs2convert.core.generator import convert
-        path = os.path.join(PACKAGE_DIR, '..', '..', 'tests', 'fixtures',
-                            'reference', 'aspect_ratio_xy.fs')
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            'fixtures', 'reference', 'aspect_ratio_xy.fs')
         with open(path, encoding='utf-8') as fh:
             frag = convert(fh.read(), 'ISF', 'probe')['frag']
         self.assertTrue(_has_coordinate_setup(frag))
