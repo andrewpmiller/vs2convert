@@ -10,56 +10,38 @@ unless you ask it to render the result.
 This is an independent project. It is not affiliated with or endorsed by
 Imaginando, the maker of VS 2.
 
+## Example
+
+```sh
+$ vs2convert shader.fs
+✅ shader.fs  ->  shader.frag
+  GLSLSandbox · 0 params · validated
+```
+
 ## What you need
 
-- Python 3.10 or newer. Development and testing use 3.14.
-- A copy of this repository. The package is not on PyPI, so install from a
-  checkout.
+- Python 3.10 or newer. Development and testing use 3.13.
 - VS 2, to load the finished `.frag`.
 - For `--verify`: `moderngl`, NumPy, Pillow, and a working OpenGL driver.
 
 ## Install
 
-Run these from the repository checkout.
-
-### uv
-
-Install it as a command you can run from anywhere:
-
 ```sh
-uv tool install .
+pipx install vs2convert            # the command, isolated
+uv tool install vs2convert         # the same, with uv
+pip install vs2convert             # library use
+pip install "vs2convert[render]"   # plus --verify
 ```
 
-If `vs2convert` is not found afterwards, run `uv tool update-shell` or add
-uv's tool directory to your `PATH`. uv prints the location when it installs.
+`pipx` and `uv` print where they put the command. If `vs2convert` is not
+found afterwards, run `pipx ensurepath` or `uv tool update-shell` and open a
+new shell.
 
 Or run it once without installing:
 
 ```sh
-uvx --from . vs2convert shader.fs
+uvx vs2convert shader.fs
 ```
-
-If you keep a project virtualenv instead, `uv venv` followed by
-`uv pip install .` works too.
-
-### pipx
-
-```sh
-pipx install .
-```
-
-### pip
-
-Use a Python 3.10 or newer interpreter. If `python3 --version` reports
-something older, name a newer one, for example `python3.10`:
-
-```sh
-python3.10 -m venv .venv
-.venv/bin/pip install .
-```
-
-Then call `.venv/bin/vs2convert`, or activate the venv and call
-`vs2convert`.
 
 ### Render verification
 
@@ -67,13 +49,13 @@ Then call `.venv/bin/vs2convert`, or activate the venv and call
 install you used:
 
 ```sh
-uv tool install ".[render]"
+pipx install "vs2convert[render]"
 # or
-pipx install ".[render]"
+uv tool install "vs2convert[render]"
 # or
-.venv/bin/pip install ".[render]"
+pip install "vs2convert[render]"
 # or, for a one-off run
-uvx --from ".[render]" vs2convert shader.fs --verify
+uvx --from "vs2convert[render]" vs2convert shader.fs --verify
 ```
 
 ## Convert a shader
@@ -102,9 +84,11 @@ With stdin you must give the output path. There is nowhere else to put it.
 A successful run looks like this:
 
 ```
-
+```
 ✅ julia.fs  ->  julia.frag
-  ISF · 1 param · validated
+  ISF · 2 params · validated
+
+  note: baked: speed -> 0.5 (speed baked per rule 4)
 ```
 
 `-v` shows the steps it took and the full text of every note.
@@ -158,8 +142,8 @@ A note that starts with `UNVERIFIED` is different from a refusal. The
 conversion was written, but the tool could not prove one part of the mapping
 matches the original. One case is a Shadertoy `iChannel`: VS 2's `imageTex`
 is not a drop-in replacement for every channel type, so the output is marked
-and you should look at it in VS 2 before trusting it. The file is still
-written, and the run exits 0 unless you passed `--strict`.
+and you should look at it in VS 2 before trusting it. The file is written and
+the run exits 0. With `--strict` the run exits 5 instead, and writes nothing.
 
 ## Options
 
@@ -179,15 +163,16 @@ very likely broken, because it usually is. It cannot override HLSL/MilkDrop,
 image-input and channel limits, the 7-parameter budget, or a source with no
 `mainImage()`/`main()` entry point.
 
-**`--strict`** exits 5 if the conversion is only `UNVERIFIED`. Use it in
-scripts that should not accept a maybe.
+**`--strict`** exits 5 if the conversion is only `UNVERIFIED`, and writes
+nothing. Use it in scripts that should not accept a maybe.
 
 **`--meta FILE`** supplies Shadertoy pass and channel metadata. The tool also
 looks for `<stem>.stmeta.json` beside the source, a lone `*.stmeta.json` in
 the same directory, or an inline `/*{...}*/` JSON block at the top of the
 source. Precedence is `--meta`, then sidecar, then inline. Only
 Shadertoy-style sources consult it; passing `--meta` with an ISF or
-GLSLSandbox file is ignored, with a note. Details are in `docs/shadertoy.md`.
+GLSLSandbox file is ignored, with a note. Details are in
+[docs/shadertoy.md](https://github.com/andrewpmiller/vs2convert/blob/main/docs/shadertoy.md).
 
 **`-v`, `--verbose`** shows every step and the full text of each note.
 
@@ -198,7 +183,7 @@ GLSLSandbox file is ignored, with a note. Details are in `docs/shadertoy.md`.
 | 0 | Converted, validated, and rendered if you asked for it |
 | 1 | Declined, including a validation failure or a failed render check; also the input or metadata could not be read |
 | 2 | Render verification unavailable (missing packages or no usable GL context), or bad command-line usage |
-| 3 | The source is not suitable for conversion |
+| 3 | Declined at the suitability stage: the format is recognised but cannot be converted |
 | 4 | Could not write the output: missing directory, write error, or the output path is the input |
 | 5 | `--strict` was set and the conversion was unverified |
 
@@ -209,12 +194,14 @@ The message names the gate, so start there.
 - **`convert/missing-entry-point`** means the file has no `mainImage()` or
   `main()`. It is not a complete shader, or it was truncated.
 - **A suitability decline (exit 3)** means the format is recognised but
-  cannot be converted: HLSL or MilkDrop, more than 7 parameters, distinct
-  `iChannel`s, or a channel VS 2 has no input for (buffer, cubemap, keyboard).
-  An `audio` channel is declined too - VS 2 does have an audio sampler,
-  `fftTex`, but no mapping is implemented and the metadata does not say
-  whether it is a waveform or an FFT. `--force` does not override these. The
-  action line says whether to edit the source or port it by hand.
+  cannot be converted: HLSL or MilkDrop, more than 7 parameters, or distinct
+  `iChannel`s. `--force` does not override these. The action line says whether
+  to edit the source or port it by hand.
+- **A channel the metadata declares (exit 1)** means the source reads a
+  channel VS 2 has no input for (buffer, cubemap, keyboard), or an `audio`
+  channel. VS 2 has an audio sampler, `fftTex`, but no mapping is implemented
+  and the metadata does not say whether it is a waveform or an FFT. Change the
+  channel to a texture, or convert by hand. `--force` does not override it.
 - **"would overwrite"** means the output path is the input, whether you named
   it or the default `.frag` would replace a `.frag` input. Give the output a
   different name.
@@ -230,16 +217,19 @@ makes the report actionable.
 
 ## Contributing
 
-Install the development extras and run the tests:
+Start from a checkout:
 
 ```sh
-python3.10 -m venv .venv
-.venv/bin/pip install -e ".[dev,render]"
+git clone https://github.com/andrewpmiller/vs2convert.git
+cd vs2convert
+uv venv --python 3.13 .venv
+uv pip install -e ".[dev,render]"
 .venv/bin/python -m pytest
 ```
 
 Contributions are accepted under the MIT license with a DCO sign-off. Use
-`git commit -s`.
+`git commit -s`. The hooks, coverage and test rules are in
+[CONTRIBUTING.md](https://github.com/andrewpmiller/vs2convert/blob/main/CONTRIBUTING.md).
 
 Bugs and bad conversions: open an issue at
 <https://github.com/andrewpmiller/vs2convert/issues>.
