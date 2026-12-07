@@ -49,6 +49,7 @@ NON_FORCEABLE = frozenset({
     'glsl-texture2d',
     'shadertoy-multi-channel',
     'shadertoy-unrepresentable-channel',
+    'shadertoy-audio-sample-shape',
     'isf-multiple-image-inputs',
     'too-many-parameters',
     'missing-entry-point',
@@ -209,27 +210,45 @@ GATES = [
     ),
     Gate(
         id='shadertoy-unrepresentable-channel',
-        trigger='metadata declaring a channel as buffer/cubemap/audio/keyboard',
-        reason='not a bindable image (audio: no FFT/waveform mapping yet)',
+        trigger='metadata declaring a channel as buffer/cubemap/keyboard',
+        reason='not a bindable image',
         evidence=(
             'formal-spec.md:26 and :274 - ONE bindable image, imageTex, from '
             'the layer-configured image. Verified: a converter run with '
             'channels={"iChannel0":{"sampler":"buffer"}} refuses, and the same '
             'shader with sampler "texture" converts. A buffer, cubemap or '
-            'keyboard channel has no VS-2 input at all. audio is refused for '
-            'a narrower reason: fftTex IS a pre-declared sampler2D '
-            '(factory-examples/bars_spectrum_example.frag samples '
-            'texture(fftTex, vec2(freq, 0.0))), but no mapping is '
-            'implemented here, and "audio" does not distinguish a waveform '
-            'channel from an FFT channel, so a rename would silently produce '
-            'the wrong signal. Decided from supplied metadata, never '
-            'guessed.'
+            'keyboard channel has no VS-2 input at all. Decided from supplied '
+            'metadata, never guessed. An audio channel was refused here until '
+            'ticket 05; it now converts against fftTex, and only a sample '
+            'shape the rewrite does not cover is declined '
+            '(shadertoy-audio-sample-shape).'
         ),
         allows=(
             'A channel declared as a texture/video/2d converts and is marked '
-            'CONFIRMED rather than unverified. A channel with no declaration '
-            'at all still converts, just unverified - refusing every unknown '
-            'channel would block the common single-user-image shader.'
+            'CONFIRMED rather than unverified. An audio channel converts '
+            'against fftTex. A channel with no declaration at all still '
+            'converts, just unverified - refusing every unknown channel would '
+            'block the common single-user-image shader.'
+        ),
+        module='core/generator.py',
+    ),
+    Gate(
+        id='shadertoy-audio-sample-shape',
+        trigger='an iChannelN identifier remains after the audio sample rewrite',
+        reason='unrecognised audio sample shape',
+        evidence=(
+            'The audio rewrite covers the shapes the corpus actually uses: '
+            'texture(iChannel0, uv), a third bias argument '
+            '(tests/real_shadertoy_glitch.txt:86), textureLod and texelFetch. '
+            'Any other shape - for example passing iChannel0 to a helper, or '
+            'textureGrad - has no faithful stAudioTex form, and leaving the '
+            'identifier for the imageTex rename would sample the wrong '
+            'texture. An unhandled shape is declined, not guessed.'
+        ),
+        allows=(
+            'A body whose audio samples are all texture/textureLod/texelFetch '
+            'calls on the declared channel converts. An ordinary image '
+            'channel never reaches this gate.'
         ),
         module='core/generator.py',
     ),

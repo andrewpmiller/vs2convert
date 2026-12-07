@@ -404,8 +404,8 @@ class ShadertoyMetaTests(unittest.TestCase):
 
     A Shadertoy .txt is the body only; what each channel is bound to lives in
     the web UI. With metadata the verdict is confirmed; without it the
-    conversion is marked UNVERIFIED; with a buffer/cubemap/audio channel it
-    is refused outright.
+    conversion is marked UNVERIFIED; a buffer/cubemap/keyboard channel is
+    refused outright, while an audio channel converts against fftTex.
     """
 
     SRC = ('void mainImage(out vec4 f, in vec2 c){'
@@ -431,11 +431,80 @@ class ShadertoyMetaTests(unittest.TestCase):
                 'channels': {'iChannel0': {'sampler': 'buffer'}}})
         self.assertIn('buffer', str(ctx.exception))
 
-    def test_cubemap_and_audio_are_refused(self):
-        for sampler in ('cubemap', 'audio'):
-            with self.assertRaises(ConversionError):
-                convert(self.SRC, 'Shadertoy', 'p', meta={
-                    'channels': {'iChannel0': {'sampler': sampler}}})
+    def test_cubemap_is_refused(self):
+        with self.assertRaises(ConversionError):
+            convert(self.SRC, 'Shadertoy', 'p', meta={
+                'channels': {'iChannel0': {'sampler': 'cubemap'}}})
+
+    def test_audio_is_converted(self):
+        report = convert(self.SRC, 'Shadertoy', 'p', meta={
+            'channels': {'iChannel0': {'sampler': 'audio'}}})
+        self.assertIn('fftTex', report['frag'])
+        self.assertIn('stAudioTex', report['frag'])
+        self.assertNotIn('imageTex', report['frag'])
+
+    def test_non_image_channels_keep_their_gate(self):
+        for sampler in ('cubemap', 'buffer', 'keyboard'):
+            with self.subTest(sampler=sampler):
+                with self.assertRaises(ConversionError) as ctx:
+                    convert(self.SRC, 'Shadertoy', 'p', meta={
+                        'channels': {'iChannel0': {'sampler': sampler}}})
+                self.assertEqual(ctx.exception.gate,
+                                 'shadertoy-unrepresentable-channel')
+
+    def test_audio_helpers_follow_a_source_precision_block(self):
+        src = ('// leading comment\n'
+               '#ifdef GL_ES\nprecision highp float;\n#endif\n'
+               'void mainImage(out vec4 f, in vec2 c){'
+               ' f = texture(iChannel0, c / 9.0); }')
+        frag = convert(src, 'Shadertoy', 'p', meta={
+            'channels': {'iChannel0': {'sampler': 'audio'}}})['frag']
+        self.assertLess(frag.index('precision highp float'),
+                        frag.index('float hzToX'),
+                        'float declarations must follow the precision block')
+
+    def test_audio_disabled_emits_the_plain_spectrum(self):
+        report = convert(self.SRC, 'Shadertoy', 'p', audio=False, meta={
+            'channels': {'iChannel0': {'sampler': 'audio'}}})
+        self.assertIn(
+            "    return 0.3 * exp(-x * 3.0) * (0.6 + 0.4 * "
+            "sin(x * 40.0 + time * 2.0)); // no audio in the plain version: "
+            "a slow made-up spectrum",
+            report['frag'])
+        self.assertNotIn('texture(fftTex', report['frag'])
+
+    def test_hz_to_x_is_emitted_once(self):
+        report = convert(self.SRC, 'Shadertoy', 'p', meta={
+            'channels': {'iChannel0': {'sampler': 'audio'}}})
+        self.assertEqual(report['frag'].count('float hzToX(float hz)'), 1)
+
+    def test_audio_sample_forms_are_rewritten(self):
+        cases = {
+            'texture(iChannel0, uv)': 'stAudioTex(uv)',
+            'texture(iChannel0, uv, -10.0)': 'stAudioTex(uv)',
+            'textureLod(iChannel0, uv, 2.0)': 'stAudioTex(uv)',
+            'texelFetch(iChannel0, p, 0)':
+                'stAudioTex(vec2((float(p.x) + 0.5) / 512.0, '
+                'p.y == 0 ? 0.25 : 0.75))',
+        }
+        for call, expected in cases.items():
+            with self.subTest(call=call):
+                src = ('void mainImage(out vec4 f, in vec2 c){'
+                       ' vec2 uv = c / 9.0; ivec2 p = ivec2(1);'
+                       ' f = %s; }' % call)
+                report = convert(src, 'Shadertoy', 'p', meta={
+                    'channels': {'iChannel0': {'sampler': 'audio'}}})
+                self.assertIn(expected, report['frag'])
+                self.assertNotIn('iChannel0', report['frag'])
+
+    def test_unhandled_audio_sample_shape_is_refused(self):
+        src = ('void mainImage(out vec4 f, in vec2 c){'
+               ' f = mySample(iChannel0, c); }')
+        with self.assertRaises(ConversionError) as ctx:
+            convert(src, 'Shadertoy', 'p', meta={
+                'channels': {'iChannel0': {'sampler': 'audio'}}})
+        self.assertEqual(ctx.exception.gate,
+                         'shadertoy-audio-sample-shape')
 
     def test_channel_without_sampler_stays_unverified(self):
         report = convert(self.SRC, 'Shadertoy', 'p', meta={
@@ -452,6 +521,9 @@ class ShadertoyMetaTests(unittest.TestCase):
         self.assertEqual(resolve_channels(
             {'channels': {'iChannel0': {'sampler': 'buffer'}}}, ['0'])[0],
             'unrepresentable')
+        self.assertEqual(resolve_channels(
+            {'channels': {'iChannel0': {'sampler': 'audio'}}}, ['0'])[0],
+            'audio')
 
 
 GLITCH = """float sat( float t ) { return clamp( t, 0.0, 1.0 ); }

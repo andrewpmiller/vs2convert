@@ -95,6 +95,13 @@ class VerdictTests(unittest.TestCase):
         self.assertIn('shadertoy-unrepresentable-channel',
                       [x.gate for x in r.rejections])
 
+    def test_audio_channel_converts_to_fft_tex(self):
+        r = convert(BODY, meta={'channels': {'iChannel0': {
+            'sampler': 'audio'}}})
+        self.assertTrue(r.ok, r.rejections)
+        self.assertIn('fftTex', r.frag)
+        self.assertNotIn('imageTex', r.frag)
+
     def test_metadata_is_ignored_for_isf(self):
         """A sidecar sits next to an ISF file too, but ISF carries its own
         declarations, so a buffer declaration must not leak into it."""

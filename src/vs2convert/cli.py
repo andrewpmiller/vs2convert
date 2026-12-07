@@ -295,10 +295,10 @@ def _unverified_body(text):
     """Short plain-English consequence. The full text goes to stderr under -v,
     so the default output stays scannable."""
     if "iChannel" in text:
-        return ["Shadertoy channels can also be buffers, cubemaps, video or",
-                "audio (VS 2 has an audio sampler, fftTex, but no mapping",
-                "yet), and only the shader page says which. Check it there,",
-                "or add a <name>.stmeta.json beside the .txt."]
+        return ["Shadertoy channels can also be buffers, cubemaps or video,",
+                "and only the shader page says which. Check it there, or add a",
+                "<name>.stmeta.json beside the .txt. A sound channel declared",
+                "as audio reads VS 2's fftTex."]
     return _wrap([text])
 
 

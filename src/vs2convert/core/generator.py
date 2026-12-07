@@ -14,6 +14,10 @@ Image inputs are NOT gated. A single iChannel0 read, or an ISF
 binds from the layer's configured image. The image is implicit: no manifest
 parameter is created for it.
 
+A channel the pass metadata declares `audio` is not an image: it is
+converted against the engine's fixed `fftTex` sampler through an emitted
+Shadertoy-shaped reader. Absent that metadata the imageTex path is unchanged.
+
 Manifest knobs are injected by the VS-2 engine as uniforms; body references to
 knob names are valid as-is.
 """
@@ -128,6 +132,28 @@ def _ensure_precision(source: str) -> str:
     if PRECISION_RE.search(source):
         return source
     return ("#ifdef GL_ES\nprecision highp float;\n#endif\n\n" + source)
+
+
+def _insert_after_precision(body: str, text: str) -> str:
+    """Insert global-scope text after the precision block.
+
+    GLSL requires a function to be declared before it is called, so the
+    sound reader must precede main(). The precision statement must precede
+    any float declaration, so it stays first.
+    """
+    header = "#ifdef GL_ES\nprecision highp float;\n#endif\n\n"
+    if body.startswith(header):
+        return header + text + body[len(header):]
+    # A source may carry its own block behind a comment; prepending `text`
+    # there put `const float` ahead of `precision` and would not compile.
+    m = PRECISION_RE.search(body)
+    if m:
+        end = body.find('#endif', m.start())
+        if end != -1:
+            end = body.find('\n', end)
+            end = len(body) if end == -1 else end + 1
+            return body[:end] + text + body[end:]
+    return text + body
 
 
 def _enclosing_block(src: str, pos: int):
@@ -455,6 +481,62 @@ def _coalesce_frag_color_writes(body: str) -> str:
     return '\n'.join(out)
 
 
+def _rewrite_audio_samples(body: str) -> str:
+    """Shadertoy sound sample -> stAudioTex, over the shapes the corpus uses.
+
+    texture/textureLod keep only the uv (a bias or lod has no meaning for a
+    synthesised spectrum row). texelFetch maps a 512-wide row to the same
+    texture: y == 0 is the spectrum row, any other row the waveform, matching
+    the reference converter. A shape this does not cover is left alone; the
+    caller declines on a remaining iChannel identifier rather than letting the
+    imageTex rename sample the wrong texture.
+    """
+    pat = re.compile(
+        r'\b(texture|textureLod|texelFetch)\s*\(\s*iChannel[0-3]\b')
+    out, i, n = [], 0, len(body)
+    while i < n:
+        m = pat.search(body, i)
+        if not m:
+            out.append(body[i:])
+            break
+        out.append(body[i:m.start()])
+        open_idx = body.index('(', m.start())
+        depth, close_idx = 0, None
+        for j in range(open_idx, n):
+            if body[j] == '(':
+                depth += 1
+            elif body[j] == ')':
+                depth -= 1
+                if depth == 0:
+                    close_idx = j
+                    break
+        if close_idx is None:
+            out.append(body[m.start():])
+            break
+        inner = body[open_idx + 1:close_idx]
+        args, cur, d = [], '', 0
+        for ch in inner:
+            if ch == '(':
+                d += 1
+            elif ch == ')':
+                d -= 1
+            if ch == ',' and d == 0:
+                args.append(cur)
+                cur = ''
+            else:
+                cur += ch
+        args.append(cur)
+        args = [a.strip() for a in args]
+        uv = args[1] if len(args) > 1 and args[1] else 'texCoord'
+        if m.group(1) == 'texelFetch':
+            out.append('stAudioTex(vec2((float(%s.x) + 0.5) / 512.0, '
+                       '%s.y == 0 ? 0.25 : 0.75))' % (uv, uv))
+        else:
+            out.append('stAudioTex(%s)' % uv)
+        i = close_idx + 1
+    return ''.join(out)
+
+
 def _flip_image_sample_v(body: str) -> str:
     """`texture(iChannel0, uv)` -> `texture(imageTex, vec2(uv.x, 1.0 - uv.y))`.
 
@@ -582,8 +664,14 @@ def _params_from(raw_params: dict, body: str, report: dict) -> tuple:
     return body, params
 
 
-def _convert_shadertoy(source: str, report: dict, meta: dict = None) -> tuple:
-    """Returns (body, manifest_params)."""
+def _convert_shadertoy(source: str, report: dict, meta: dict = None,
+                       audio: bool = True) -> tuple:
+    """Returns (body, manifest_params).
+
+    `audio=True` reads a channel the metadata declares `audio` from the
+    engine's fftTex; `audio=False` emits the same reader with the reference's
+    plain made-up spectrum, so a preview still animates.
+    """
     raw_params = _find_manifest_params(source)
     # iMouse axes become manifest params; collected here and merged below,
     # because the Shadertoy path builds `params` after the body rewrite.
@@ -599,9 +687,12 @@ def _convert_shadertoy(source: str, report: dict, meta: dict = None) -> tuple:
     # formal-spec.md: `iChannel0..3` maps to `imageTex`. VS-2 binds the
     # layer's configured image there, and ignores a configured image for
     # shaders that do not sample it. So a single-channel read is an ordinary
-    # image-input shader, not something to refuse.
+    # image-input shader, not something to refuse. A channel the metadata
+    # declares `audio` is different: it reads the engine's fftTex through the
+    # Shadertoy-shaped stAudioTex reader instead.
     _channels = sorted(set(re.findall(r'\biChannel([0-3])\b', body)))
     _chan_meta = sorted(set(re.findall(r'\biChannel(?:Resolution|Time)\b', body)))
+    _audio_reader = False
     if len(_channels) > 1:
         raise ConversionError(
             "reads %d distinct iChannels (iChannel%s): VS-2 binds one "
@@ -639,13 +730,31 @@ def _convert_shadertoy(source: str, report: dict, meta: dict = None) -> tuple:
                 "cannot be mapped to VS-2: %s. Convert it by hand"
                 % ('; '.join(_notes) or 'unrepresentable sampler'),
                 gate='shadertoy-unrepresentable-channel')
+        elif _status == 'audio':
+            for _n in _notes:
+                report['warnings'].append('audio: ' + _n)
+            report['warnings'].append(
+                "iChannel%s is audio: converted against VS-2's fixed audio "
+                "sampler fftTex. The spectrum row is real; the waveform row "
+                "is an approximation (VS 2 supplies none)." % _slot)
+            body = _rewrite_audio_samples(body)
+            _left = re.search(r'\biChannel[0-3]\b', code_only(body))
+            if _left:
+                raise ConversionError(
+                    "audio channel used in a sample shape the converter does "
+                    "not handle (%s): refusing rather than letting the "
+                    "imageTex rename sample the wrong texture. Convert by "
+                    "hand" % _left.group(0),
+                    gate='shadertoy-audio-sample-shape')
+            _audio_reader = True
         else:
             report['warnings'].append(
                 "UNVERIFIED: iChannel%s is a Shadertoy binding slot, not a "
-                "guaranteed image - it may be a feedback buffer, cubemap, "
-                "video, or audio (which would need fftTex, not emitted "
-                "here). Mapped to VS-2's imageTex, which binds the "
-                "image set on the layer. Supply pass metadata to confirm (see "
+                "guaranteed image - it may be a feedback buffer, cubemap or "
+                "video. Mapped to VS-2's imageTex, which binds the "
+                "image set on the layer. If it is a sound channel, declare it "
+                "as audio in the pass metadata to read fftTex instead. Supply "
+                "pass metadata to confirm (see "
                 "core/shadertoy_meta.py), or check the Shadertoy page's pass "
                 "settings by hand." % _slot)
             for _n in _notes:
@@ -665,9 +774,12 @@ def _convert_shadertoy(source: str, report: dict, meta: dict = None) -> tuple:
         #
         # Flipped at the sample site, not at the uv assignment: a converted
         # shader typically reuses one uv for procedural work too, and
-        # flipping it at the declaration would invert that as well.
-        body = _flip_image_sample_v(body)
-        body = re.sub(r'\biChannel[0-3]\b', 'imageTex', body)
+        # flipping it at the declaration would invert that as well. An audio
+        # channel is not an image: stAudioTex already consumes the uv, and
+        # neither the flip nor the imageTex rename may run on it.
+        if _status != 'audio':
+            body = _flip_image_sample_v(body)
+            body = re.sub(r'\biChannel[0-3]\b', 'imageTex', body)
         body = re.sub(r'\biChannelResolution\b', 'imageResolution', body)
         body = re.sub(r'\biChannelTime\b', 'time', body)
     body = re.sub(r'\biResolution\b', 'resolution', body)
@@ -793,6 +905,12 @@ def _convert_shadertoy(source: str, report: dict, meta: dict = None) -> tuple:
                 body = re.sub(r'(?<![\w.])' + _ax + r'\b', '0.5', body)
                 continue
             params.append({'name': _ax, 'default': 0.5})
+    if _audio_reader:
+        from .audio import BandSpec, render_audio_tex, render_hz_to_x
+        body = _insert_after_precision(
+            body,
+            '\n'.join(render_hz_to_x(BandSpec())) + '\n\n'
+            + '\n'.join(render_audio_tex(audio=audio)) + '\n\n')
     return body, params
 
 
@@ -1306,8 +1424,14 @@ def _forced_fallback(source: str, report: dict) -> tuple:
 
 
 def convert(source: str, fmt: str, shader_name: str,
-             force: bool = False, meta: dict = None) -> dict:
+             force: bool = False, meta: dict = None, *,
+             audio: bool = True) -> dict:
     """Convert source shader to a complete VS-2 .frag string.
+
+    `audio=True` reads a metadata-declared audio channel from `fftTex`;
+    `audio=False` emits the plain made-up spectrum instead (ticket 07 exposes
+    the choice; 05 adds no flag). Both only apply when the metadata declares
+    the channel audio.
 
     Returns {'frag': str, 'manifest': dict, 'warnings': [..], 'baked': [..],
     'params': [..]} - `params` are the ones actually emitted, so at most
@@ -1336,7 +1460,10 @@ def convert(source: str, fmt: str, shader_name: str,
                               gate='unsupported-format')
 
     try:
-        body, params = fmt_map[fmt](source, report, meta=meta)
+        if fmt in ('Shadertoy', 'PlainGLSL'):
+            body, params = fmt_map[fmt](source, report, meta=meta, audio=audio)
+        else:
+            body, params = fmt_map[fmt](source, report, meta=meta)
     except ConversionError as exc:
         # --force means "convert anyway", so a capability gate that the user
         # has explicitly overridden must not abort the run. Gates in

@@ -61,11 +61,12 @@ _GATE_ADVICE = {
                                  "input, or convert by hand.",
     "shadertoy-unrepresentable-channel": "The pass metadata declares a channel "
                                          "VS-2 has no input for (buffer, "
-                                         "cubemap, keyboard), or an audio "
-                                         "channel with no implemented mapping "
-                                         "(VS-2 has fftTex). Change the "
+                                         "cubemap, keyboard). Change the "
                                          "channel to a texture, or convert by "
                                          "hand.",
+    "shadertoy-audio-sample-shape": "The audio channel is used in a sample "
+                                    "shape the converter does not rewrite. "
+                                    "Convert it by hand.",
     "shadertoy-channel-uncertainty": "Pass the Shadertoy channel declarations "
                                      "with --meta so the binding can be "
                                      "confirmed.",

@@ -10,13 +10,14 @@ FFT axis constants are the measured ones (2026-12-07, VS 2 2.4.0, 48 kHz,
 Spectrum Speed 0.15 s); they are defaults with a re-calibration note, not a
 claim about another build or sample rate.
 
-Nothing here is wired into the generator yet (tickets 05 and 07).
+The Shadertoy audio path (ticket 05) emits `render_hz_to_x` and
+`render_audio_tex`; the band levels and knob drive wait on ticket 07.
 """
 
 from dataclasses import dataclass
 
 __all__ = ['BandSpec', 'render_band_helpers', 'render_band_levels',
-           'render_knob_drive']
+           'render_hz_to_x', 'render_audio_tex', 'render_knob_drive']
 
 
 @dataclass(frozen=True)
@@ -42,15 +43,13 @@ def _f(v) -> str:
     return s
 
 
-def render_band_helpers(spec: BandSpec) -> list:
-    """Global-scope text: the Hz ranges, the axis constants, hzToX and band."""
+def render_hz_to_x(spec: BandSpec) -> list:
+    """Global-scope text: the measured FFT constants and hzToX.
+
+    Split out of render_band_helpers so the Shadertoy sound reader can use
+    the same axis without emitting Hz band ranges it does not read.
+    """
     return [
-        "// --- BAND GRAMMAR: ranges in Hz, not texture positions ---------------------",
-        "// Retune a band by changing its Hz range; never move a hardcoded x.",
-        "const vec2 BASS_HZ = vec2(%s, %s);" % (_f(spec.bass[0]), _f(spec.bass[1])),
-        "const vec2 MID_HZ  = vec2(%s, %s);" % (_f(spec.mid[0]), _f(spec.mid[1])),
-        "const vec2 HIGH_HZ = vec2(%s, %s);" % (_f(spec.high[0]), _f(spec.high[1])),
-        "",
         "// Measured FFT layout (2026-12-07, VS 2 2.4.0, 48 kHz): x is a spectrum",
         "// position, not a frequency. The log law does not describe below 100 Hz.",
         "// Recalibrate these on a different build or sample rate, and keep",
@@ -66,6 +65,19 @@ def render_band_helpers(spec: BandSpec) -> list:
         "    float lg = log(h / FFT_MIN_HZ) / log(FFT_MAX_HZ / FFT_MIN_HZ);",
         "    return mix(lin, lg, FFT_LOG);",
         "}",
+    ]
+
+
+def render_band_helpers(spec: BandSpec) -> list:
+    """Global-scope text: the Hz ranges, the axis constants, hzToX and band."""
+    return [
+        "// --- BAND GRAMMAR: ranges in Hz, not texture positions ---------------------",
+        "// Retune a band by changing its Hz range; never move a hardcoded x.",
+        "const vec2 BASS_HZ = vec2(%s, %s);" % (_f(spec.bass[0]), _f(spec.bass[1])),
+        "const vec2 MID_HZ  = vec2(%s, %s);" % (_f(spec.mid[0]), _f(spec.mid[1])),
+        "const vec2 HIGH_HZ = vec2(%s, %s);" % (_f(spec.high[0]), _f(spec.high[1])),
+        "",
+    ] + render_hz_to_x(spec) + [
         "",
         "// One band = 4 taps at the midpoints of four equal spans of x. Averaging tames",
         "// the spiky high bins without hiding the band's shape.",
@@ -78,6 +90,41 @@ def render_band_helpers(spec: BandSpec) -> list:
         "        sum += texture(fftTex, vec2(mix(x0, x1, (float(i) + 0.5) / 4.0), 0.0)).r;",
         "    }",
         "    return sum / 4.0;",
+        "}",
+    ]
+
+
+def render_audio_tex(audio: bool = True) -> list:
+    """Global-scope Shadertoy sound reader, emitted next to render_hz_to_x.
+
+    Transcribed from the reference project's shadertoy-converter
+    (index.html:934-945), with iTime rewritten to the engine's `time`.
+    DEVIATION: the reference multiplies the sampled level by `react * 0.5`
+    (index.html:936); this emits `* 0.5`. Source value `react`, shipped 1.0,
+    because ticket 05 adds no knob and 07 owns the react parameter.
+
+    The waveform row is an approximation: VS 2 has no waveform, so it is
+    derived from the spectrum level, matching the reference.
+    """
+    level = (
+        "    return clamp(texture(fftTex, vec2(hzToX(x * 22050.0), 0.0)).r * 0.5, 0.0, 1.0);"
+        if audio else
+        "    return 0.3 * exp(-x * 3.0) * (0.6 + 0.4 * sin(x * 40.0 + time * 2.0)); // no audio in the plain version: a slow made-up spectrum"
+    )
+    return [
+        "// stands in for the Shadertoy sound texture: the top row (y = 0.25) is the",
+        "// spectrum from 0 to 22 kHz; the bottom row (y = 0.75) is the waveform.",
+        "// VS 2 gives no waveform, so that row is an approximation.",
+        "float stAudioLevel(float x)",
+        "{",
+        level,
+        "}",
+        "vec4 stAudioTex(vec2 uv)",
+        "{",
+        "    float lvl = stAudioLevel(uv.x);",
+        "    if (uv.y < 0.5) return vec4(lvl, lvl, lvl, 1.0);",
+        "    float w = 0.5 + 0.5 * lvl * sin(uv.x * 300.0 + time * 12.0);",
+        "    return vec4(w, w, w, 1.0);",
         "}",
     ]
 

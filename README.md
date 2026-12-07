@@ -198,10 +198,9 @@ The message names the gate, so start there.
   `iChannel`s. `--force` does not override these. The action line says whether
   to edit the source or port it by hand.
 - **A channel the metadata declares (exit 1)** means the source reads a
-  channel VS 2 has no input for (buffer, cubemap, keyboard), or an `audio`
-  channel. VS 2 has an audio sampler, `fftTex`, but no mapping is implemented
-  and the metadata does not say whether it is a waveform or an FFT. Change the
+  channel VS 2 has no input for (buffer, cubemap, keyboard). Change the
   channel to a texture, or convert by hand. `--force` does not override it.
+  An `audio` channel is not declined: it reads VS 2's `fftTex` sampler.
 - **"would overwrite"** means the output path is the input, whether you named
   it or the default `.frag` would replace a `.frag` input. Give the output a
   different name.

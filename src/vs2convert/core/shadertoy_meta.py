@@ -35,9 +35,9 @@ Any of these, all equivalent:
 WHAT IT RESOLVES
 ----------------
   channels  : replaces the UNVERIFIED warning with a CONFIRMED one when the
-              sampler is an ordinary user image, or refuses when the channel
-              is a buffer/cubemap/keyboard, or audio (VS-2 has an audio
-              sampler, fftTex, but no mapping is implemented).
+              sampler is an ordinary user image, reports AUDIO when it is the
+              sound channel (converted against `fftTex`), or refuses when the
+              channel is a buffer/cubemap/keyboard.
   passes    : tells the converter which pass writes the screen, instead of
               assuming the last one.
   uniforms  : supplies the iChannelResolution-style dimensions if needed.
@@ -52,9 +52,11 @@ import re
 
 # Sampler kinds VS-2 can bind. VS-2 binds one image to `imageTex`.
 REPRESENTABLE_SAMPLERS = {'texture', 'image', 'video', '2d'}
-# Refused: VS-2 has no input for these, and audio has no mapping yet
-# (it would need `fftTex`, and "audio" does not say waveform or FFT).
-UNREPRESENTABLE_SAMPLERS = {'buffer', 'cube', 'cubemap', 'audio', 'keyboard'}
+# Refused: VS-2 has no input for these.
+UNREPRESENTABLE_SAMPLERS = {'buffer', 'cube', 'cubemap', 'keyboard'}
+# A third kind, neither an image nor a refusal: VS-2's `fftTex` is the sound
+# sampler, and the generator emits a Shadertoy-shaped reader against it.
+AUDIO_SAMPLERS = {'audio'}
 
 _META_BLOCK_RE = re.compile(r'/\*(.*?)\*/', re.DOTALL)
 
@@ -117,7 +119,8 @@ def resolve_channels(meta, channels_found):
     Returns (status, notes) where status is:
       'confirmed'    - metadata says it is an ordinary image; safe
       'unverified'   - no metadata; we are guessing
-      'unrepresentable' - metadata says buffer/cubemap/audio; refuse
+      'audio'        - metadata says the sound channel; emits against fftTex
+      'unrepresentable' - metadata says buffer/cubemap/keyboard; refuse
     """
     if not meta or 'channels' not in meta:
         return 'unverified', []
@@ -131,16 +134,14 @@ def resolve_channels(meta, channels_found):
             notes.append('iChannel%s: declared but no sampler given' % ch)
             worst = 'unverified' if worst == 'confirmed' else worst
         elif sampler in UNREPRESENTABLE_SAMPLERS:
-            if sampler == 'audio':
-                notes.append(
-                    'iChannel%s is audio: VS-2 has an audio sampler '
-                    '(fftTex), but no mapping is implemented and "audio" '
-                    'does not say whether the channel is a waveform or an '
-                    'FFT' % ch)
-            else:
-                notes.append('iChannel%s is a %s, which VS-2 has no input '
-                             'for' % (ch, sampler))
+            notes.append('iChannel%s is a %s, which VS-2 has no input '
+                         'for' % (ch, sampler))
             worst = 'unrepresentable'
+        elif sampler in AUDIO_SAMPLERS:
+            notes.append("iChannel%s is audio: mapped to VS-2's fftTex "
+                         "spectrum" % ch)
+            if worst != 'unrepresentable':
+                worst = 'audio'
         elif sampler in REPRESENTABLE_SAMPLERS:
             src = entry.get('source', '')
             notes.append('iChannel%s confirmed: %s%s'

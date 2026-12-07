@@ -43,8 +43,8 @@ MINIMAL_BODY = ('void main() {\n'
                 '}\n')
 
 
-def _converts(source, fmt='PlainGLSL'):
-    convert(source, fmt, 'probe')
+def _converts(source, fmt='PlainGLSL', **kw):
+    convert(source, fmt, 'probe', **kw)
     return True
 
 
@@ -97,6 +97,11 @@ ALLOWED_CASES = {
     'shadertoy-unrepresentable-channel': lambda: not _raises_on(
         'void mainImage(out vec4 f, in vec2 c){'
         ' f = vec4(texture(iChannel0, c / 9.0).rgb, 1.0); }', 'Shadertoy'),
+    # the ordinary audio sample shapes convert against fftTex
+    'shadertoy-audio-sample-shape': lambda: _converts(
+        'void mainImage(out vec4 f, in vec2 c){'
+        ' f = texture(iChannel0, c / 9.0, -10.0); }', 'Shadertoy',
+        meta={'channels': {'iChannel0': {'sampler': 'audio'}}}),
     # a single ISF image input is still allowed to convert
     'isf-multiple-image-inputs': lambda: not _raises_on(
         '/*{"INPUTS": [{"NAME": "src0", "TYPE": "image"}]}*/\n'
