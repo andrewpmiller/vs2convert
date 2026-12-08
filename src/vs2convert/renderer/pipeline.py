@@ -193,20 +193,44 @@ def _load_default_texture(ctx):
     return ctx.texture(size, 4, data)
 
 
-def _audio_texture(ctx):
+def _audio_texture(ctx, level=None):
     """Synthetic audio input for the headless harness.
 
     Row 0 is the row `band()` samples; values vary with x so a band's level
-    is nonzero. VS 2 supplies the real audio input; this exists so a
+    is nonzero. `level` fills the row flat instead, which is what the reaction
+    gate compares. VS 2 supplies the real audio input; this exists so a
     companion compiles and renders here.
     """
     import numpy as np
-    x = np.linspace(0.0, 1.0, 512, dtype='f4')
-    row = (0.2 + 0.8 * (0.5 + 0.5 * np.sin(x * 30.0))).astype('f4')
-    tex = ctx.texture((512, 2), 1,
-                      np.stack([row, np.zeros_like(row)]).tobytes(),
-                      dtype='f4')
+    if level is None:
+        x = np.linspace(0.0, 1.0, 512, dtype='f4')
+        row = (0.2 + 0.8 * (0.5 + 0.5 * np.sin(x * 30.0))).astype('f4')
+    else:
+        row = np.full(512, float(level), dtype='f4')
+    return ctx.texture((512, 2), 1,
+                       np.stack([row, np.zeros_like(row)]).tobytes(),
+                       dtype='f4')
+
+
+def _bind_fft(ctx, prog, level=None):
+    tex = _audio_texture(ctx, level)
+    tex.use(1)
+    prog['fftTex'].value = 1
     return tex
+
+
+def _set_frame_uniforms(prog, t, param_defaults):
+    if 'resolution' in prog:
+        prog['resolution'].value = (WIDTH, HEIGHT)
+    if 'color' in prog:
+        prog['color'].value = (1.0, 1.0, 1.0)
+    if 'time' in prog:
+        prog['time'].value = t
+    if 'alpha' in prog:
+        prog['alpha'].value = 1.0
+    for pname, pval in param_defaults.items():
+        if pname in prog:
+            prog[pname].value = pval
 
 
 def _stats(arr):
@@ -282,9 +306,7 @@ def run_verification(shader_content: str, shader_name: str) -> dict:
 
         fft_tex = None
         if 'fftTex' in prog:
-            fft_tex = _audio_texture(ctx)
-            fft_tex.use(1)
-            prog['fftTex'].value = 1
+            fft_tex = _bind_fft(ctx, prog)
 
         param_defaults = _param_values(shader_content)
         animated = _declares_movement(shader_content)
@@ -296,20 +318,10 @@ def run_verification(shader_content: str, shader_name: str) -> dict:
                                        for i in range(DENSE_FRAMES)]:
             fbo.use()
             fbo.clear(0.0, 0.0, 0.0, 0.0)
-            if 'resolution' in prog:
-                prog['resolution'].value = (WIDTH, HEIGHT)
-            if 'color' in prog:
-                prog['color'].value = (1.0, 1.0, 1.0)
-            if 'time' in prog:
-                prog['time'].value = t
-            if 'alpha' in prog:
-                prog['alpha'].value = 1.0
             # Manifest parameters MUST be set: VS-2 initialises each knob to
             # its manifest default. Leaving them at 0 renders many shaders
             # black (e.g. acid_jelly scales its output by `level`).
-            for pname, pval in param_defaults.items():
-                if pname in prog:
-                    prog[pname].value = pval
+            _set_frame_uniforms(prog, t, param_defaults)
             vao.render(moderngl.TRIANGLES)
             buf = fbo.read(components=4, dtype='f1')
             arr = np.frombuffer(buf, dtype=np.uint8).reshape(
@@ -390,6 +402,101 @@ def run_verification(shader_content: str, shader_name: str) -> dict:
         return {"passed": False,
                 "errors": ["render verification failed: %s" % e],
                 "metrics": metrics}
+    finally:
+        try:
+            ctx.release()
+        except Exception:
+            pass
+
+
+def run_audio_reaction(shader_content: str, shader_name: str,
+                       quiet: float = 0.0, loud: float = 1.0) -> dict:
+    """Render one frame at a quiet and a loud audio input, then compare.
+
+    Same time and the same parameter defaults, so the audio input is the only
+    changed input. `passed` is True only when both frames rendered and their
+    luminance pixels differ; identical frames mean the audio path is dead.
+    Returns {'passed': bool, 'difference': float, 'errors': [...], 'metrics': {...}}.
+    """
+    try:
+        import moderngl
+        import numpy as np
+    except ImportError as e:
+        return {"passed": False, "difference": 0.0,
+                "errors": ["audio reaction check unavailable: %s "
+                           "(rendering needs moderngl+numpy+Pillow; "
+                           "install vs2convert[render])" % e],
+                "metrics": {}}
+
+    try:
+        ctx = moderngl.create_standalone_context()
+    except Exception as e:
+        return {"passed": False, "difference": 0.0,
+                "errors": ["could not create a GL context: %s" % e],
+                "metrics": {}}
+
+    try:
+        try:
+            prog = ctx.program(vertex_shader=VERTEX_SHADER,
+                               fragment_shader=_adapt(shader_content))
+        except Exception as e:
+            return {"passed": False, "difference": 0.0,
+                    "errors": ["shader failed to compile: %s" % e],
+                    "metrics": {}}
+
+        if 'fftTex' not in prog:
+            return {"passed": False, "difference": 0.0,
+                    "errors": ["shader does not read fftTex: nothing to "
+                               "drive"],
+                    "metrics": {}}
+
+        tri = ctx.buffer(np.array(
+            [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0], dtype='f4').tobytes())
+        vao = ctx.vertex_array(prog, [(tri, '2f', 'in_position')])
+        texture = ctx.texture((WIDTH, HEIGHT), 4, dtype='f1')
+        fbo = ctx.framebuffer([texture])
+        texture.filter = (moderngl.NEAREST, moderngl.NEAREST)
+
+        if 'imageTex' in prog:
+            img_tex = _load_default_texture(ctx)
+            if img_tex is not None:
+                img_tex.use(0)
+                prog['imageTex'].value = 0
+                if 'imageResolution' in prog:
+                    prog['imageResolution'].value = tuple(
+                        float(v) for v in img_tex.size)
+
+        param_defaults = _param_values(shader_content)
+        frames = []
+        bound = []
+        for level in (float(quiet), float(loud)):
+            # Keep the texture alive: a collected object releases the GL
+            # texture while the sampler still points at it.
+            bound.append(_bind_fft(ctx, prog, level))
+            fbo.use()
+            fbo.clear(0.0, 0.0, 0.0, 0.0)
+            _set_frame_uniforms(prog, 0.0, param_defaults)
+            vao.render(moderngl.TRIANGLES)
+            buf = fbo.read(components=4, dtype='f1')
+            frames.append(np.frombuffer(buf, dtype=np.uint8).reshape(
+                HEIGHT, WIDTH, 4).astype(np.float32))
+
+        quiet_lum = frames[0][..., :3].mean(axis=2)
+        loud_lum = frames[1][..., :3].mean(axis=2)
+        difference = float(np.abs(quiet_lum - loud_lum).mean())
+        errors = [] if difference > 0.0 else [
+            "no reaction: quiet and loud audio render identical pixels "
+            "(difference=%.4f)" % difference]
+        metrics = {"quiet": float(quiet), "loud": float(loud),
+                   "difference": round(difference, 4),
+                   "gl_version": ctx.info.get('GL_VERSION')}
+        return {"passed": not errors, "difference": round(difference, 4),
+                "errors": errors, "metrics": metrics}
+
+    except Exception as e:
+        return {"passed": False, "difference": 0.0,
+                "errors": ["audio reaction check failed: %s" % e],
+                "metrics": {}}
     finally:
         try:
             ctx.release()
