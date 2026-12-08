@@ -411,18 +411,23 @@ def run_verification(shader_content: str, shader_name: str) -> dict:
 
 def run_audio_reaction(shader_content: str, shader_name: str,
                        quiet: float = 0.0, loud: float = 1.0) -> dict:
-    """Render one frame at a quiet and a loud audio input, then compare.
+    """Render at a quiet and a loud audio input, then compare.
 
     Same time and the same parameter defaults, so the audio input is the only
-    changed input. `passed` is True only when both frames rendered and their
-    luminance pixels differ; identical frames mean the audio path is dead.
-    Returns {'passed': bool, 'difference': float, 'errors': [...], 'metrics': {...}}.
+    changed input. `loud` is rendered twice to measure render noise: a source
+    with uninitialised state (Neon psy accumulates onto an uninitialised vec3)
+    differs between two identical renders, and a bare "pixels changed" test
+    would call that a reaction. `passed` is True only when the quiet/loud
+    difference is larger than the loud/loud noise and nonzero, i.e. the audio
+    input moved the pixels more than the renderer moves them on its own.
+    Returns {'passed': bool, 'difference': float, 'noise': float, 'errors':
+    [...], 'metrics': {...}}.
     """
     try:
         import moderngl
         import numpy as np
     except ImportError as e:
-        return {"passed": False, "difference": 0.0,
+        return {"passed": False, "difference": 0.0, "noise": 0.0,
                 "errors": ["audio reaction check unavailable: %s "
                            "(rendering needs moderngl+numpy+Pillow; "
                            "install vs2convert[render])" % e],
@@ -431,7 +436,7 @@ def run_audio_reaction(shader_content: str, shader_name: str,
     try:
         ctx = moderngl.create_standalone_context()
     except Exception as e:
-        return {"passed": False, "difference": 0.0,
+        return {"passed": False, "difference": 0.0, "noise": 0.0,
                 "errors": ["could not create a GL context: %s" % e],
                 "metrics": {}}
 
@@ -440,12 +445,12 @@ def run_audio_reaction(shader_content: str, shader_name: str,
             prog = ctx.program(vertex_shader=VERTEX_SHADER,
                                fragment_shader=_adapt(shader_content))
         except Exception as e:
-            return {"passed": False, "difference": 0.0,
+            return {"passed": False, "difference": 0.0, "noise": 0.0,
                     "errors": ["shader failed to compile: %s" % e],
                     "metrics": {}}
 
         if 'fftTex' not in prog:
-            return {"passed": False, "difference": 0.0,
+            return {"passed": False, "difference": 0.0, "noise": 0.0,
                     "errors": ["shader does not read fftTex: nothing to "
                                "drive"],
                     "metrics": {}}
@@ -469,7 +474,7 @@ def run_audio_reaction(shader_content: str, shader_name: str,
         param_defaults = _param_values(shader_content)
         frames = []
         bound = []
-        for level in (float(quiet), float(loud)):
+        for level in (float(quiet), float(loud), float(loud)):
             # Keep the texture alive: a collected object releases the GL
             # texture while the sampler still points at it.
             bound.append(_bind_fft(ctx, prog, level))
@@ -481,20 +486,34 @@ def run_audio_reaction(shader_content: str, shader_name: str,
             frames.append(np.frombuffer(buf, dtype=np.uint8).reshape(
                 HEIGHT, WIDTH, 4).astype(np.float32))
 
-        quiet_lum = frames[0][..., :3].mean(axis=2)
-        loud_lum = frames[1][..., :3].mean(axis=2)
-        difference = float(np.abs(quiet_lum - loud_lum).mean())
-        errors = [] if difference > 0.0 else [
-            "no reaction: quiet and loud audio render identical pixels "
-            "(difference=%.4f)" % difference]
+        # All four channels, so a reaction that only changes alpha counts.
+        difference = float(np.abs(frames[0] - frames[1]).mean())
+        noise = float(np.abs(frames[1] - frames[2]).mean())
+        if float(quiet) == float(loud):
+            # Equal inputs cannot demonstrate a reaction: any difference is
+            # the renderer's own noise (an uninitialised local, for one).
+            errors = ["no reaction: the two audio inputs are equal "
+                      "(difference=%.4f, render noise=%.4f)"
+                      % (difference, noise)]
+        elif difference > noise and difference > 0.0:
+            errors = []
+        elif difference == 0.0:
+            errors = ["no reaction: quiet and loud audio render identical "
+                      "pixels (difference=%.4f)" % difference]
+        else:
+            errors = ["no reaction above render noise: quiet/loud "
+                      "difference=%.4f is not larger than the loud/loud "
+                      "repeat=%.4f" % (difference, noise)]
         metrics = {"quiet": float(quiet), "loud": float(loud),
                    "difference": round(difference, 4),
+                   "noise": round(noise, 4),
                    "gl_version": ctx.info.get('GL_VERSION')}
         return {"passed": not errors, "difference": round(difference, 4),
-                "errors": errors, "metrics": metrics}
+                "noise": round(noise, 4), "errors": errors,
+                "metrics": metrics}
 
     except Exception as e:
-        return {"passed": False, "difference": 0.0,
+        return {"passed": False, "difference": 0.0, "noise": 0.0,
                 "errors": ["audio reaction check failed: %s" % e],
                 "metrics": {}}
     finally:
