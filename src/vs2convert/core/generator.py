@@ -632,10 +632,13 @@ _AUDIO_MOVEMENT = (
 
 def _main_span(src: str):
     """(offset just past main's opening brace, offset of its closing brace)."""
-    m = re.search(r'\bvoid\s+main\s*\([^)]*\)\s*\{', src)
+    # Scan the comment-blanked copy: a source can carry a comment between the
+    # signature and `{` (`void main() // Replaced mainImage with main`), and a
+    # comment there made the brace search miss and drop the drive.
+    code = code_only(src)          # same length as src
+    m = re.search(r'\bvoid\s+main\s*\([^)]*\)\s*\{', code)
     if not m:
         return None
-    code = code_only(src)          # same length as src
     depth = 1
     for i in range(m.end(), len(code)):
         if code[i] == '{':
@@ -711,6 +714,7 @@ def _audio_variant(body: str, params: list, ranges: dict, warnings: list,
                 "audio pair: no knob to drive (the source declares no "
                 "parameters); only react was added")
     drives_out = []
+    global_knobs = []
     for knob, bass, mid, high in drives:
         bass, mid, high = float(bass), float(mid), float(high)
         if not (bass or mid or high):
@@ -725,16 +729,19 @@ def _audio_variant(body: str, params: list, ranges: dict, warnings: list,
                 "audio pair: drive for '%s' dropped: not a knob in the "
                 "converted manifest" % knob)
             continue
-        # The band levels are main-local. A helper cannot see them, so a knob
-        # read there cannot be driven; keep the knob and say so.
+        # The band levels are main-local. A knob read in a helper cannot see
+        # them, so `Eff` is declared globally and assigned at the top of main;
+        # the helper reads the global.
         span = _main_span(body)
+        if span is None:
+            warnings.append(
+                "audio pair: drive for '%s' dropped: no main() to insert the "
+                "band levels into" % knob)
+            continue
         refs = [m.start() for m in re.finditer(
             r'(?<![\w.])' + re.escape(knob) + r'\b', code_only(body))]
-        if span is None or any(not (span[0] <= i < span[1]) for i in refs):
-            warnings.append(
-                "audio pair: drive for '%s' dropped: it is referenced outside "
-                "main(), where the band levels are not in scope" % knob)
-            continue
+        if any(not (span[0] <= i < span[1]) for i in refs):
+            global_knobs.append(knob)
         body = _replace_scoped(body, knob, knob, knob + 'Eff', guard=True)
         drives_out.append((knob, bass, mid, high))
 
@@ -747,7 +754,10 @@ def _audio_variant(body: str, params: list, ranges: dict, warnings: list,
         for knob, bass, mid, high in drives_out:
             # render_knob_drive's 0..1 range is the knob position; the ISF wrap
             # already maps that into the source range, so no min/max is emitted.
-            lines.append('float ' + render_knob_drive(
+            # A knob read outside main() is assigned, not declared, into the
+            # global below.
+            decl = '' if knob in global_knobs else 'float '
+            lines.append(decl + render_knob_drive(
                 knob + 'Eff', knob, 0.0, 1.0, bass, mid, high))
     if lines:
         body = _insert_at_main_top(body, '\n'.join(lines))
@@ -762,6 +772,10 @@ def _audio_variant(body: str, params: list, ranges: dict, warnings: list,
         globals_text += [''] + list(render_band_function())
     else:
         globals_text = [_AUDIO_MOVEMENT]
+    if global_knobs:
+        # Declared here, assigned at the top of main(); a helper that reads
+        # the knob must see a global.
+        globals_text += [''] + ['float %sEff;' % knob for knob in global_knobs]
     if constants:
         globals_text += [''] + constants
 

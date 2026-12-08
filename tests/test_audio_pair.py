@@ -163,6 +163,15 @@ class PairTests(unittest.TestCase):
         self.assertNotEqual(manifest(r.frag)["uuid"],
                             manifest(r.audio_frag)["uuid"])
 
+    def test_band_reads_happen_once_not_per_pixel(self):
+        # Three band() calls, one per band, at the top of main; the audio
+        # input is fetched inside band() only.
+        r = convert(SEVEN, emit_audio_pair=True)
+        a = r.audio_frag
+        for band in ('BASS_HZ', 'MID_HZ', 'HIGH_HZ'):
+            self.assertEqual(1, a.count('band(%s)' % band), band)
+        self.assertEqual(1, a.count('texture(fftTex'))
+
     def test_isf_ranges_drive_the_knob_position_not_the_source_value(self):
         # x is slot 4 (MIN 2, MAX 10, DEFAULT 5), so it is demoted to X_BASE
         # in source units (5.0, not the 0.375 knob position). Drive k2.
@@ -202,7 +211,19 @@ class ScopeSafetyTests(unittest.TestCase):
         self.assertIn("float zoom = 0.2;", r.audio_frag)
         self.assertNotIn("float zoomEff = 0.2", r.audio_frag)
 
-    def test_a_helper_scope_reference_drops_the_drive_with_a_warning(self):
+    def test_a_comment_between_main_signature_and_brace_keeps_the_drive(self):
+        # phreax hexflower's `void main() // Replaced mainImage with main`
+        # hid main() from the brace search, and the drive was dropped.
+        src = isf_source(floats(["zoom"])).replace(
+            "void main() {", "void main() // note\n{")
+        r = convert(src, emit_audio_pair=True)
+        self.assertTrue(r.ok, r.rejections)
+        self.assertIn("zoomEff = clamp(zoom + ", r.audio_frag)
+        self.assertFalse(any("dropped" in w for w in r.warnings), r.warnings)
+
+    def test_a_helper_scope_reference_is_driven_through_a_global(self):
+        # The band levels are main-local; a knob read in a helper is driven
+        # through a global `Eff` assigned at the top of main, before any call.
         src = shadertoy(
             [("zoom", 0.5)],
             'float helper(float t){ return t * zoom; }'
@@ -211,9 +232,14 @@ class ScopeSafetyTests(unittest.TestCase):
             ' f = vec4(helper(uv.x), uv.y, 0.0, 1.0); }')
         r = convert(src, emit_audio_pair=True)
         self.assertTrue(r.ok, r.rejections)
-        self.assertNotIn("zoomEff", r.audio_frag)
-        self.assertTrue(any("outside main" in w for w in r.warnings),
-                        r.warnings)
+        self.assertIn("float zoomEff;", r.audio_frag)
+        self.assertIn("zoomEff = clamp(zoom + ", r.audio_frag)
+        self.assertIn("return t * zoomEff;", r.audio_frag)
+        self.assertFalse(any("outside main" in w for w in r.warnings),
+                         r.warnings)
+        # The assignment precedes the helper's call site.
+        self.assertLess(r.audio_frag.index("zoomEff = clamp("),
+                        r.audio_frag.index("helper(uv.x)"))
 
 
 class DeclaredAudioTests(unittest.TestCase):

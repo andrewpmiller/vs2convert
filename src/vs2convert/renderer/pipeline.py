@@ -100,6 +100,10 @@ def _adapt(source: str) -> str:
     if 'imageTex' in source:
         lines += ['uniform sampler2D imageTex;',
                   'uniform vec2 imageResolution;']
+    # The audio pair reads the engine's FFT sampler. VS-2 injects it; the
+    # host declares and binds a synthetic spectrum.
+    if 'fftTex' in source:
+        lines += ['uniform sampler2D fftTex;']
     lines += ['', '// Custom parameters from manifest']
     for pname in _manifest_params(source):
         lines.append('uniform float %s;' % pname)
@@ -189,6 +193,22 @@ def _load_default_texture(ctx):
     return ctx.texture(size, 4, data)
 
 
+def _audio_texture(ctx):
+    """Synthetic audio input for the headless harness.
+
+    Row 0 is the row `band()` samples; values vary with x so a band's level
+    is nonzero. VS 2 supplies the real audio input; this exists so a
+    companion compiles and renders here.
+    """
+    import numpy as np
+    x = np.linspace(0.0, 1.0, 512, dtype='f4')
+    row = (0.2 + 0.8 * (0.5 + 0.5 * np.sin(x * 30.0))).astype('f4')
+    tex = ctx.texture((512, 2), 1,
+                      np.stack([row, np.zeros_like(row)]).tobytes(),
+                      dtype='f4')
+    return tex
+
+
 def _stats(arr):
     """(mean, std, alpha) over an HxWx4 float array, 0-255 luminance."""
     lum = arr[..., :3].mean(axis=2)
@@ -259,6 +279,12 @@ def run_verification(shader_content: str, shader_name: str) -> dict:
                 if 'imageResolution' in prog:
                     prog['imageResolution'].value = tuple(
                         float(v) for v in img_tex.size)
+
+        fft_tex = None
+        if 'fftTex' in prog:
+            fft_tex = _audio_texture(ctx)
+            fft_tex.use(1)
+            prog['fftTex'].value = 1
 
         param_defaults = _param_values(shader_content)
         animated = _declares_movement(shader_content)
