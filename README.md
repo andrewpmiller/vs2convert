@@ -76,6 +76,7 @@ Other common runs:
 ```sh
 vs2convert shader.fs --dry-run        # print the result, write nothing
 vs2convert shader.fs --verify         # convert, then render and measure it
+vs2convert shader.fs --audio          # also write shader_audio.frag
 cat shader.glsl | vs2convert - out.frag
 ```
 
@@ -165,6 +166,27 @@ image-input and channel limits, the 7-parameter budget, or a source with no
 
 **`--strict`** exits 5 if the conversion is only `UNVERIFIED`, and writes
 nothing. Use it in scripts that should not accept a maybe.
+
+**`--audio`** writes two files from one input: `<name>.frag` unchanged, and
+`<name>_audio.frag` with a `react` knob and one knob driven by the audio
+bands. When the plain manifest already uses all seven slots, the knob in slot
+5 (index 4) becomes a `const <NAME>_BASE` so `react` can take the slot; with
+fewer than seven, nothing is demoted. The pair carries different UUIDs, so
+VS 2 treats them as two Materials. The audio file had no effect on the plain
+one: without `--audio`, output is byte-identical to before. Needs an explicit
+output path with stdin, and cannot be combined with `--dry-run`.
+
+**`--bass LO-HI`, `--mid LO-HI`, `--high LO-HI`** set the three band ranges
+in Hz for `--audio` (defaults `40-150`, `250-2000`, `4000-12000`). LO must be
+at least 0 and less than HI. The ranges are emitted into the audio file as
+constants; retune them there or here.
+
+**`--react KNOB=BAND:STRENGTH[,...]`** picks which knob the audio file drives,
+e.g. `--react glow=bass:1,mid:0.5`. Repeatable for more knobs. Bands are
+`bass`, `mid` and `high`; strength 1 moves the knob a quarter of its range at
+full band. Without `--react`, bass drives the first knob at strength 1. With
+no knobs at all, the audio file gets `react` and the reader, and the run says
+why nothing is driven.
 
 **`--meta FILE`** supplies Shadertoy pass and channel metadata. The tool also
 looks for `<stem>.stmeta.json` beside the source, a lone `*.stmeta.json` in

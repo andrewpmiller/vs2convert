@@ -209,14 +209,22 @@ def _enclosing_block(src: str, pos: int):
     return (open_pos, close_pos)
 
 
-def _replace_scoped(src: str, name: str, plain: str, wrapped: str) -> str:
+def _replace_scoped(src: str, name: str, plain: str, wrapped: str,
+                    guard: bool = False) -> str:
     """Replace `name` refs: plain inside blocks that declare it (local scope,
-    e.g. function parameters), wrapped everywhere else (global/knob reference)."""
+    e.g. function parameters), wrapped everywhere else (global/knob reference).
+
+    `guard` adds the `(?<![\\w.])` exclusion used by `_referenced`, so a knob
+    named `x` never rewrites the x in `uv.x` (ticket 07's drive pass).
+    Existing callers leave it off, keeping their output byte-identical.
+    """
+    prefix = r'(?<![\w.])' if guard else ''
+    ref_re = prefix + r'\b' + re.escape(name) + r'\b'
     decl_re = re.compile(
         r'\b(?:' + '|'.join(GLSL_TYPES) + r')\s+' + re.escape(name) + r'\b')
     decls = list(decl_re.finditer(src))
     if not decls:
-        return re.sub(r'\b' + re.escape(name) + r'\b', wrapped, src)
+        return re.sub(ref_re, wrapped, src)
 
     plain_ranges = []
     for d in decls:
@@ -225,12 +233,12 @@ def _replace_scoped(src: str, name: str, plain: str, wrapped: str) -> str:
             plain_ranges.append(blk)
         else:
             # global-scope declaration: entire file is plain for this name
-            return re.sub(r'\b' + re.escape(name) + r'\b', plain, src)
+            return re.sub(ref_re, plain, src)
     plain_ranges.sort()
 
     out = []
     idx = 0
-    for m in re.finditer(r'\b' + re.escape(name) + r'\b', src):
+    for m in re.finditer(ref_re, src):
         if m.start() < idx:
             continue
         in_plain = any(s <= m.start() < e for s, e in plain_ranges)
@@ -608,6 +616,142 @@ def _build_manifest(params: list, shader_name: str) -> tuple:
         "uuid": str(_uuid.uuid4()),
     }
     return "/*\n" + json.dumps(manifest, indent=4) + "\n*/\n\n", manifest
+
+
+# ---------------------------------------------------------------------------
+# paired audio output (ticket 07)
+# ---------------------------------------------------------------------------
+
+_REACT = {'name': 'react', 'default': 0.5}
+_AUDIO_MOVEMENT = (
+    '// movement: true animates on the time term alone; the audio bands are a\n'
+    '// second, optional source, so the shader still moves with no sound.')
+
+
+def _main_span(src: str):
+    """(offset just past main's opening brace, offset of its closing brace)."""
+    m = re.search(r'\bvoid\s+main\s*\([^)]*\)\s*\{', src)
+    if not m:
+        return None
+    code = code_only(src)          # same length as src
+    depth = 1
+    for i in range(m.end(), len(code)):
+        if code[i] == '{':
+            depth += 1
+        elif code[i] == '}':
+            depth -= 1
+            if depth == 0:
+                return (m.end(), i)
+    return None
+
+
+def _insert_at_main_top(body: str, text: str) -> str:
+    span = _main_span(body)
+    if span is None:
+        return body
+    pos = span[0]
+    if pos < len(body) and body[pos] == '\n':
+        pos += 1
+    return body[:pos] + text + '\n' + body[pos:]
+
+
+def _audio_variant(body: str, params: list, ranges: dict, warnings: list,
+                   options: dict) -> tuple:
+    """Return (audio_body, audio_params) for the companion `.frag`.
+
+    Our own demotion rule, because the reference is not uniform (21 of its 22
+    pairs demote index 4; lissajous demotes `angle` at index 1):
+      react position = min(4, len(params));
+      exactly 7 params -> the parameter at index 4 is demoted to <NAME>_BASE;
+      fewer than 7    -> nothing is demoted.
+    """
+    from .audio import (BandSpec, render_band_helpers, render_band_levels,
+                        render_knob_drive)
+
+    options = options or {}
+    bands = options.get('bands') or BandSpec()
+    params = [dict(p) for p in params]
+    n = len(params)
+
+    if any(p['name'] == 'react' for p in params):
+        audio_params, demoted = params, None
+    elif n >= MAX_PARAMS:
+        demoted = params[4]['name']
+        audio_params = params[:4] + [dict(_REACT)] + params[5:]
+    else:
+        demoted = None
+        pos = min(4, n)
+        audio_params = params[:pos] + [dict(_REACT)] + params[pos:]
+
+    constants = []
+    if demoted:
+        lo, hi = ranges.get(demoted, (0.0, 1.0))
+        default = next(p['default'] for p in params
+                       if p['name'] == demoted)
+        real = lo + float(default) * (hi - lo)
+        const = demoted.upper() + '_BASE'
+        if demoted in ranges:
+            # ISF: the body reads the existing `(lo + knob * (hi - lo))` wrap,
+            # so replace the whole wrap with the constant in source units.
+            wrap = '(%s + %s * (%s - %s))' % (
+                '%.6g' % lo, demoted, '%.6g' % hi, '%.6g' % lo)
+            body = body.replace(wrap, const)
+        else:
+            body = _replace_scoped(body, demoted, demoted, const, guard=True)
+        constants.append('const float %s = %s;' % (const, _fmt_num(real)))
+
+    shared = [p['name'] for p in params if p['name'] != 'react']
+    drives = options.get('drives')
+    if drives is None:
+        drives = [(shared[0], 1.0, 0.0, 0.0)] if shared else []
+        if not shared:
+            warnings.append(
+                "audio pair: no knob to drive (the source declares no "
+                "parameters); only react was added")
+    drives_out = []
+    for knob, bass, mid, high in drives:
+        bass, mid, high = float(bass), float(mid), float(high)
+        if not (bass or mid or high):
+            continue
+        if knob == demoted:
+            warnings.append(
+                "audio pair: drive for '%s' dropped: it was demoted to %s_BASE "
+                "in the audio file" % (knob, knob.upper()))
+            continue
+        if knob not in shared:
+            warnings.append(
+                "audio pair: drive for '%s' dropped: not a knob in the "
+                "converted manifest" % knob)
+            continue
+        # The band levels are main-local. A helper cannot see them, so a knob
+        # read there cannot be driven; keep the knob and say so.
+        span = _main_span(body)
+        refs = [m.start() for m in re.finditer(
+            r'(?<![\w.])' + re.escape(knob) + r'\b', code_only(body))]
+        if span is None or any(not (span[0] <= i < span[1]) for i in refs):
+            warnings.append(
+                "audio pair: drive for '%s' dropped: it is referenced outside "
+                "main(), where the band levels are not in scope" % knob)
+            continue
+        body = _replace_scoped(body, knob, knob, knob + 'Eff', guard=True)
+        drives_out.append((knob, bass, mid, high))
+
+    # One hoisted read per band, then the driven knobs, at the top of main().
+    lines = list(render_band_levels(bands))
+    if drives_out:
+        lines.append('')
+        for knob, bass, mid, high in drives_out:
+            # render_knob_drive's 0..1 range is the knob position; the ISF wrap
+            # already maps that into the source range, so no min/max is emitted.
+            lines.append('float ' + render_knob_drive(
+                knob + 'Eff', knob, 0.0, 1.0, bass, mid, high))
+    body = _insert_at_main_top(body, '\n'.join(lines))
+
+    globals_text = [_AUDIO_MOVEMENT] + list(render_band_helpers(bands))
+    if constants:
+        globals_text += [''] + constants
+    body = _insert_after_precision(body, '\n'.join(globals_text) + '\n\n')
+    return body, audio_params
 
 
 
@@ -1378,6 +1522,11 @@ def _convert_isf(source: str, report: dict, meta: dict = None) -> tuple:
             continue
         _kept.append(p)
     manifest = _kept
+    # Keep the source range for the paired emitter before it is stripped: the
+    # audio body must recover the real default (`_BASE`) and the drive has to
+    # stay inside the declared range. Absent from the returned manifest.
+    report['knob_ranges'] = {p['name']: (p['_lo'], p['_hi'])
+                             for p in manifest if '_lo' in p}
     for p in manifest:
         p.pop('_lo', None)
         p.pop('_hi', None)
@@ -1425,7 +1574,7 @@ def _forced_fallback(source: str, report: dict) -> tuple:
 
 def convert(source: str, fmt: str, shader_name: str,
              force: bool = False, meta: dict = None, *,
-             audio: bool = True) -> dict:
+             audio: bool = True, audio_pair: dict = None) -> dict:
     """Convert source shader to a complete VS-2 .frag string.
 
     `audio=True` reads a metadata-declared audio channel from `fftTex`;
@@ -1433,9 +1582,16 @@ def convert(source: str, fmt: str, shader_name: str,
     the choice; 05 adds no flag). Both only apply when the metadata declares
     the channel audio.
 
+    `audio_pair` (ticket 07) is a dict of {'bands': BandSpec, 'drives':
+    [(knob, bass, mid, high)]}. When given, the source is converted twice:
+    the returned `frag` is the plain file (`audio=False`, so a declared sound
+    channel gets 05's made-up spectrum) and `report['audio_frag']` is the
+    companion with `react` and band-driven knobs. They share the source and
+    the manifest parameters, not the UUID.
+
     Returns {'frag': str, 'manifest': dict, 'warnings': [..], 'baked': [..],
-    'params': [..]} - `params` are the ones actually emitted, so at most
-    MAX_PARAMS entries.
+    'params': [..], 'audio_frag': str|None} - `params` are the ones actually
+    emitted, so at most MAX_PARAMS entries.
     Raises ConversionError for sources that cannot be converted safely.
     """
     report = {'warnings': [], 'baked': [], 'params': [], 'meta': meta or {}}
@@ -1459,32 +1615,50 @@ def convert(source: str, fmt: str, shader_name: str,
         raise ConversionError(f"unsupported format: {fmt}",
                               gate='unsupported-format')
 
-    try:
-        if fmt in ('Shadertoy', 'PlainGLSL'):
-            body, params = fmt_map[fmt](source, report, meta=meta, audio=audio)
-        else:
-            body, params = fmt_map[fmt](source, report, meta=meta)
-    except ConversionError as exc:
-        # --force means "convert anyway", so a capability gate that the user
-        # has explicitly overridden must not abort the run. Gates in
-        # NON_FORCEABLE are different: no fallback can express them, so the
-        # decline stands.
-        if not force or exc.gate in NON_FORCEABLE:
-            raise
-        report['warnings'].append(
-            "FORCED past a hard conversion gate: the output is very likely "
-            "broken. Treat it as a starting point for a manual conversion, "
-            "not as a working shader.")
-        body, params = _forced_fallback(source, report)
-        # The fallback renames; it cannot invent an entry point. Without this,
-        # a forceable gate is a back door around missing-entry-point: the
-        # output draws nothing and the run reports ok.
-        if not re.search(r'\b(?:mainImage|main)\s*\(', code_only(body)):
-            raise ConversionError(
-                "no mainImage() or main() entry point found",
-                gate='missing-entry-point')
+    def _build(target, audio_flag):
+        try:
+            if fmt in ('Shadertoy', 'PlainGLSL'):
+                return fmt_map[fmt](source, target, meta=meta,
+                                    audio=audio_flag)
+            return fmt_map[fmt](source, target, meta=meta)
+        except ConversionError as exc:
+            # --force means "convert anyway", so a capability gate the user has
+            # explicitly overridden must not abort the run. Gates in
+            # NON_FORCEABLE are different: no fallback can express them.
+            if not force or exc.gate in NON_FORCEABLE:
+                raise
+            target['warnings'].append(
+                "FORCED past a hard conversion gate: the output is very likely "
+                "broken. Treat it as a starting point for a manual conversion, "
+                "not as a working shader.")
+            fallback, fallback_params = _forced_fallback(source, target)
+            # The fallback renames; it cannot invent an entry point. Without
+            # this, a forceable gate is a back door around missing-entry-point:
+            # the output draws nothing and the run reports ok.
+            if not re.search(r'\b(?:mainImage|main)\s*\(', code_only(fallback)):
+                raise ConversionError(
+                    "no mainImage() or main() entry point found",
+                    gate='missing-entry-point')
+            return fallback, fallback_params
+
+    # With --audio the plain file gets 05's made-up spectrum for a declared
+    # sound channel; the companion reads the real fftTex.
+    body, params = _build(report, False if audio_pair is not None else audio)
     header, manifest = _build_manifest(params, shader_name)
     report['params'] = params[:MAX_PARAMS]
     report['manifest'] = manifest
     report['frag'] = header + _unverified_marker(report['warnings']) + body
+    report['audio_frag'] = None
+
+    if audio_pair is not None:
+        audio_report = {'warnings': [], 'baked': [], 'params': [],
+                        'meta': meta or {}}
+        audio_body, audio_params = _build(audio_report, True)
+        audio_body, audio_params = _audio_variant(
+            audio_body, audio_params, audio_report.get('knob_ranges') or {},
+            report['warnings'], audio_pair)
+        audio_header, _ = _build_manifest(audio_params, shader_name)
+        report['audio_frag'] = (audio_header
+                                + _unverified_marker(report['warnings'])
+                                + audio_body)
     return report

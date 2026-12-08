@@ -11,7 +11,8 @@ Spectrum Speed 0.15 s); they are defaults with a re-calibration note, not a
 claim about another build or sample rate.
 
 The Shadertoy audio path (ticket 05) emits `render_hz_to_x` and
-`render_audio_tex`; the band levels and knob drive wait on ticket 07.
+`render_audio_tex`; ticket 07's paired emitter uses `render_band_helpers`,
+`render_band_levels` and `render_knob_drive` for the `_audio.frag` companion.
 """
 
 from dataclasses import dataclass
