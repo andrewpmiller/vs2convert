@@ -65,9 +65,9 @@ _GATE_ADVICE = {
                                          "cubemap, keyboard). Change the "
                                          "channel to a texture, or convert by "
                                          "hand.",
-    "shadertoy-audio-sample-shape": "The audio channel is used in a sample "
-                                    "shape the converter does not rewrite. "
-                                    "Convert it by hand.",
+    "shadertoy-audio-sample-shape": "The channel declared `audio` is used in "
+                                    "a sample shape the converter does not "
+                                    "rewrite. Convert it by hand.",
     "shadertoy-channel-uncertainty": "Pass the Shadertoy channel declarations "
                                      "with --meta so the binding can be "
                                      "confirmed.",

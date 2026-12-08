@@ -1,8 +1,8 @@
 """The paired plain + audio-reactive output (ticket 07).
 
-One input, two converted shaders: the plain one unchanged, and an audio
-companion that adds `react`, one band-driven knob and (when the plain manifest
-already spent all seven slots) one demoted `_BASE` constant.
+One input, two converted shaders: the plain one without audio code, and an
+audio companion that adds `react`, one band-driven knob and (when the plain
+manifest already spent all seven slots) one demoted `_BASE` constant.
 
 Assertions are on emitted text and parsed manifests, not intent: the pair is
 the product, so the files are the contract.
@@ -82,6 +82,15 @@ class PairTests(unittest.TestCase):
         self.assertTrue(r.ok, r.rejections)
         self.assertIsNone(r.audio_frag)
 
+    def test_pair_option_does_not_change_the_plain_file(self):
+        # Without --audio the output is byte-identical; the only difference
+        # between two runs is the random manifest uuid.
+        def norm(frag):
+            return re.sub(r'"uuid": "[^"]+"', '"uuid": "X"', frag)
+        plain = convert(SEVEN, name="pair").frag
+        paired = convert(SEVEN, name="pair", emit_audio_pair=True).frag
+        self.assertEqual(norm(plain), norm(paired))
+
     def test_decline_returns_no_files(self):
         r = convert('void mainImage(out vec4 f, in vec2 c){'
                     ' f = texture(iChannel0, c) * texture(iChannel1, c); }',
@@ -137,6 +146,10 @@ class PairTests(unittest.TestCase):
         self.assertTrue(r.ok, r.rejections)
         self.assertEqual(["react"], names(r.audio_frag))
         self.assertNotIn("Eff =", r.audio_frag)
+        # Nothing is driven, so no band is read: 12 unused fftTex fetches
+        # would be dead work in the emitted shader.
+        self.assertNotIn("bassLv", r.audio_frag)
+        self.assertNotIn("float band(vec2 hz)", r.audio_frag)
         self.assertTrue(any("no knob to drive" in w for w in r.warnings),
                         r.warnings)
 
@@ -218,7 +231,37 @@ class DeclaredAudioTests(unittest.TestCase):
         self.assertIn("texture(fftTex", r.audio_frag)
         self.assertIn("stAudioTex", r.audio_frag)
         self.assertNotIn("float band(vec2 hz)", r.frag)
-        self.assertIn("float band(vec2 hz)", r.audio_frag)
+        # No knob is driven in this source, so no band is read; the sound
+        # reader is the whole audio path.
+        self.assertNotIn("float band(vec2 hz)", r.audio_frag)
+
+    def test_the_companion_defines_the_reader_helpers_once(self):
+        # The audio reader already emitted hzToX and the measured constants;
+        # band() must not re-emit them. A second copy is a GLSL redeclaration.
+        r = convert(self.SRC, meta=self.AUDIO_META, emit_audio_pair=True)
+        self.assertTrue(r.ok, r.rejections)
+        self.assertEqual(1, r.audio_frag.count("float hzToX(float hz)"))
+        self.assertEqual(1, r.audio_frag.count("const float FFT_MIN_HZ"))
+
+    def test_react_scales_the_sound_reader_in_the_companion(self):
+        # 05 emitted `* 0.5` because it adds no knob; the companion has one,
+        # and the reference scales the level by it.
+        r = convert(self.SRC, meta=self.AUDIO_META, emit_audio_pair=True)
+        self.assertTrue(r.ok, r.rejections)
+        self.assertIn("texture(fftTex, vec2(hzToX(x * 22050.0), 0.0)).r * "
+                      "react * 0.5", r.audio_frag)
+
+    def test_band_follows_hz_to_x_when_both_are_emitted(self):
+        src = ('/*{"parameters":[{"name":"glow","default":0.5}]}*/'
+               'void mainImage(out vec4 f, in vec2 c){'
+               ' f = vec4(texture(iChannel0, c / 9.0).rgb * glow, 1.0); }')
+        r = convert(src, meta=self.AUDIO_META, emit_audio_pair=True)
+        self.assertTrue(r.ok, r.rejections)
+        self.assertEqual(1, r.audio_frag.count("float hzToX(float hz)"))
+        self.assertEqual(1, r.audio_frag.count("float band(vec2 hz)"))
+        self.assertLess(r.audio_frag.index("float hzToX(float hz)"),
+                        r.audio_frag.index("float band(vec2 hz)"),
+                        "band() calls hzToX() and must follow its declaration")
 
     def test_a_normal_source_never_gets_staudiotext(self):
         r = convert(SEVEN, emit_audio_pair=True)

@@ -98,6 +98,13 @@ Examples:
     if args.audio and args.dry_run:
         parser.error("--audio writes two files; it cannot be combined with "
                      "--dry-run")
+    if not args.audio:
+        stray = [flag for flag, value in (
+            ("--bass", args.bass), ("--mid", args.mid),
+            ("--high", args.high), ("--react", args.react))
+            if value is not None]
+        if stray:
+            parser.error("%s only applies with --audio" % ", ".join(stray))
 
     audio_options = None
     if args.audio:

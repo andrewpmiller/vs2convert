@@ -405,7 +405,7 @@ class ShadertoyMetaTests(unittest.TestCase):
     A Shadertoy .txt is the body only; what each channel is bound to lives in
     the web UI. With metadata the verdict is confirmed; without it the
     conversion is marked UNVERIFIED; a buffer/cubemap/keyboard channel is
-    refused outright, while an audio channel converts against fftTex.
+    refused outright, while a channel declared `audio` converts against fftTex.
     """
 
     SRC = ('void mainImage(out vec4 f, in vec2 c){'
@@ -442,6 +442,8 @@ class ShadertoyMetaTests(unittest.TestCase):
         self.assertIn('fftTex', report['frag'])
         self.assertIn('stAudioTex', report['frag'])
         self.assertNotIn('imageTex', report['frag'])
+        # No knob is added without --audio, so the reader's level stays 1.0.
+        self.assertNotIn(' * react * 0.5', report['frag'])
 
     def test_non_image_channels_keep_their_gate(self):
         for sampler in ('cubemap', 'buffer', 'keyboard'):
@@ -472,6 +474,24 @@ class ShadertoyMetaTests(unittest.TestCase):
             "a slow made-up spectrum",
             report['frag'])
         self.assertNotIn('texture(fftTex', report['frag'])
+
+    def test_the_plain_spectrum_is_reachable_and_time_dependent(self):
+        # A string assertion can pass on a dead branch: prove the made-up
+        # spectrum is called by the rewritten body and changes with time.
+        import math
+        report = convert(self.SRC, 'Shadertoy', 'p', audio=False, meta={
+            'channels': {'iChannel0': {'sampler': 'audio'}}})
+        frag = report['frag']
+        self.assertIn('stAudioTex(', frag)
+        line = next(l for l in frag.splitlines()
+                    if 'made-up spectrum' in l)
+        expr = line.split('return', 1)[1].split(';', 1)[0]
+        values = []
+        for t in (0.0, 1.0):
+            glsl = re.sub(r'\btime\b', str(t), expr)
+            glsl = re.sub(r'\bx\b', '0.4', glsl)
+            values.append(eval(glsl, {'exp': math.exp, 'sin': math.sin}))
+        self.assertNotEqual(values[0], values[1])
 
     def test_hz_to_x_is_emitted_once(self):
         report = convert(self.SRC, 'Shadertoy', 'p', meta={

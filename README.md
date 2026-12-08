@@ -167,13 +167,16 @@ image-input and channel limits, the 7-parameter budget, or a source with no
 **`--strict`** exits 5 if the conversion is only `UNVERIFIED`, and writes
 nothing. Use it in scripts that should not accept a maybe.
 
-**`--audio`** writes two files from one input: `<name>.frag` unchanged, and
-`<name>_audio.frag` with a `react` knob and one knob driven by the audio
-bands. When the plain manifest already uses all seven slots, the knob in slot
+**`--audio`** writes two files from one input: `<name>.frag`, the plain
+conversion, and `<name>_audio.frag` with a `react` knob and one knob driven by
+the audio bands. A source that declares a Shadertoy sound channel gets 05's
+made-up spectrum in the plain file, so the companion is the one that reads
+`fftTex`; every other source keeps the plain body it would get without
+`--audio`. When the plain manifest already uses all seven slots, the knob in slot
 5 (index 4) becomes a `const <NAME>_BASE` so `react` can take the slot; with
 fewer than seven, nothing is demoted. The pair carries different UUIDs, so
-VS 2 treats them as two Materials. The audio file had no effect on the plain
-one: without `--audio`, output is byte-identical to before. Needs an explicit
+VS 2 treats them as two Materials. Without `--audio`, output is byte-identical
+to before. Needs an explicit
 output path with stdin, and cannot be combined with `--dry-run`.
 
 **`--bass LO-HI`, `--mid LO-HI`, `--high LO-HI`** set the three band ranges

@@ -43,6 +43,8 @@ MANIFEST_BLOCK_RE = re.compile(r'/\*(.*?)\*/', re.DOTALL)
 UNIFORM_DECL_RE = re.compile(
     r'^[ \t]*uniform\b[^;]*;', re.MULTILINE | re.DOTALL)
 PRECISION_RE = re.compile(r'#ifdef\s+GL_ES')
+# One literal, so the block we prepend and the block we search for cannot drift.
+_PRECISION_HEADER = "#ifdef GL_ES\nprecision highp float;\n#endif\n\n"
 
 
 class ConversionError(Exception):
@@ -131,7 +133,7 @@ def _strip_consumed_manifests(source: str) -> str:
 def _ensure_precision(source: str) -> str:
     if PRECISION_RE.search(source):
         return source
-    return ("#ifdef GL_ES\nprecision highp float;\n#endif\n\n" + source)
+    return _PRECISION_HEADER + source
 
 
 def _insert_after_precision(body: str, text: str) -> str:
@@ -141,7 +143,7 @@ def _insert_after_precision(body: str, text: str) -> str:
     sound reader must precede main(). The precision statement must precede
     any float declaration, so it stays first.
     """
-    header = "#ifdef GL_ES\nprecision highp float;\n#endif\n\n"
+    header = _PRECISION_HEADER
     if body.startswith(header):
         return header + text + body[len(header):]
     # A source may carry its own block behind a comment; prepending `text`
@@ -665,8 +667,8 @@ def _audio_variant(body: str, params: list, ranges: dict, warnings: list,
       exactly 7 params -> the parameter at index 4 is demoted to <NAME>_BASE;
       fewer than 7    -> nothing is demoted.
     """
-    from .audio import (BandSpec, render_band_helpers, render_band_levels,
-                        render_knob_drive)
+    from .audio import (BandSpec, render_band_function, render_band_levels,
+                        render_band_ranges, render_hz_to_x, render_knob_drive)
 
     options = options or {}
     bands = options.get('bands') or BandSpec()
@@ -737,7 +739,9 @@ def _audio_variant(body: str, params: list, ranges: dict, warnings: list,
         drives_out.append((knob, bass, mid, high))
 
     # One hoisted read per band, then the driven knobs, at the top of main().
-    lines = list(render_band_levels(bands))
+    # With nothing driven, no band is read: 12 unused fftTex fetches would be
+    # dead work in the emitted shader.
+    lines = list(render_band_levels(bands)) if drives_out else []
     if drives_out:
         lines.append('')
         for knob, bass, mid, high in drives_out:
@@ -745,12 +749,38 @@ def _audio_variant(body: str, params: list, ranges: dict, warnings: list,
             # already maps that into the source range, so no min/max is emitted.
             lines.append('float ' + render_knob_drive(
                 knob + 'Eff', knob, 0.0, 1.0, bass, mid, high))
-    body = _insert_at_main_top(body, '\n'.join(lines))
+    if lines:
+        body = _insert_at_main_top(body, '\n'.join(lines))
 
-    globals_text = [_AUDIO_MOVEMENT] + list(render_band_helpers(bands))
+    if drives_out:
+        # The Shadertoy audio reader already emitted hzToX (and the measured
+        # constants) for a declared sound channel; emitting them again is a
+        # GLSL redeclaration. band() must still follow hzToX's declaration.
+        globals_text = [_AUDIO_MOVEMENT] + list(render_band_ranges(bands))
+        if 'float hzToX(float hz)' not in body:
+            globals_text += list(render_hz_to_x(bands))
+        globals_text += [''] + list(render_band_function())
+    else:
+        globals_text = [_AUDIO_MOVEMENT]
     if constants:
         globals_text += [''] + constants
-    body = _insert_after_precision(body, '\n'.join(globals_text) + '\n\n')
+
+    axis = re.search(r'float hzToX\(float hz\)\s*\{[^}]*\}', body)
+    if axis and drives_out and 'float stAudioLevel' in body:
+        # hzToX is already in the body (declared sound channel): insert after
+        # it, so band() is declared after the function it calls.
+        body = (body[:axis.end()] + '\n\n' + '\n'.join(globals_text) + '\n'
+                + body[axis.end():])
+    else:
+        body = _insert_after_precision(body, '\n'.join(globals_text) + '\n\n')
+
+    # A declared sound channel's reader was emitted with react fixed at 1.0
+    # (ticket 05 adds no knob). This companion has one, and the reference
+    # scales the level by it, so apply it to the spectrum row too.
+    reader = ('vec2(hzToX(x * 22050.0), 0.0)).r * 0.5')
+    if reader in body:
+        body = body.replace(reader,
+                            reader.replace(' * 0.5', ' * react * 0.5'), 1)
     return body, audio_params
 
 
@@ -885,10 +915,10 @@ def _convert_shadertoy(source: str, report: dict, meta: dict = None,
             _left = re.search(r'\biChannel[0-3]\b', code_only(body))
             if _left:
                 raise ConversionError(
-                    "audio channel used in a sample shape the converter does "
-                    "not handle (%s): refusing rather than letting the "
-                    "imageTex rename sample the wrong texture. Convert by "
-                    "hand" % _left.group(0),
+                    "a channel declared `audio` is used in a sample shape the "
+                    "converter does not handle (%s): refusing rather than "
+                    "letting the imageTex rename sample the wrong texture. "
+                    "Convert by hand" % _left.group(0),
                     gate='shadertoy-audio-sample-shape')
             _audio_reader = True
         else:
@@ -1577,7 +1607,7 @@ def convert(source: str, fmt: str, shader_name: str,
              audio: bool = True, audio_pair: dict = None) -> dict:
     """Convert source shader to a complete VS-2 .frag string.
 
-    `audio=True` reads a metadata-declared audio channel from `fftTex`;
+    `audio=True` reads an input the metadata declares `audio` from `fftTex`;
     `audio=False` emits the plain made-up spectrum instead (ticket 07 exposes
     the choice; 05 adds no flag). Both only apply when the metadata declares
     the channel audio.

@@ -18,6 +18,7 @@ The Shadertoy audio path (ticket 05) emits `render_hz_to_x` and
 from dataclasses import dataclass
 
 __all__ = ['BandSpec', 'render_band_helpers', 'render_band_levels',
+           'render_band_ranges', 'render_band_function',
            'render_hz_to_x', 'render_audio_tex', 'render_knob_drive']
 
 
@@ -69,8 +70,8 @@ def render_hz_to_x(spec: BandSpec) -> list:
     ]
 
 
-def render_band_helpers(spec: BandSpec) -> list:
-    """Global-scope text: the Hz ranges, the axis constants, hzToX and band."""
+def render_band_ranges(spec: BandSpec) -> list:
+    """Global-scope text: the Hz range constants, before the axis and band()."""
     return [
         "// --- BAND GRAMMAR: ranges in Hz, not texture positions ---------------------",
         "// Retune a band by changing its Hz range; never move a hardcoded x.",
@@ -78,8 +79,12 @@ def render_band_helpers(spec: BandSpec) -> list:
         "const vec2 MID_HZ  = vec2(%s, %s);" % (_f(spec.mid[0]), _f(spec.mid[1])),
         "const vec2 HIGH_HZ = vec2(%s, %s);" % (_f(spec.high[0]), _f(spec.high[1])),
         "",
-    ] + render_hz_to_x(spec) + [
-        "",
+    ]
+
+
+def render_band_function() -> list:
+    """Global-scope text: band(), which needs hzToX() declared before it."""
+    return [
         "// One band = 4 taps at the midpoints of four equal spans of x. Averaging tames",
         "// the spiky high bins without hiding the band's shape.",
         "float band(vec2 hz)",
@@ -93,6 +98,12 @@ def render_band_helpers(spec: BandSpec) -> list:
         "    return sum / 4.0;",
         "}",
     ]
+
+
+def render_band_helpers(spec: BandSpec) -> list:
+    """Global-scope text: the Hz ranges, the axis constants, hzToX and band."""
+    return (render_band_ranges(spec) + render_hz_to_x(spec)
+            + [""] + render_band_function())
 
 
 def render_audio_tex(audio: bool = True) -> list:

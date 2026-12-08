@@ -727,6 +727,16 @@ class AudioPairCliTests(unittest.TestCase):
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assertIn('OUTPUT is required', r.stderr)
 
+    def test_audio_options_without_audio_are_refused_not_ignored(self):
+        for flag in (['--bass', '40-150'], ['--mid', '250-2000'],
+                     ['--high', '4000-12000'], ['--react', 'p0=bass:1']):
+            with self.subTest(flag=flag[0]):
+                r = run(['pair.fs'] + flag, self.dir)
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn('only applies with --audio', r.stderr)
+                self.assertFalse(
+                    os.path.exists(os.path.join(self.dir, 'pair.frag')))
+
     def test_react_needs_a_known_knob(self):
         r = run(['pair.fs', '--audio', '--react', 'nope=bass:1'], self.dir)
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)

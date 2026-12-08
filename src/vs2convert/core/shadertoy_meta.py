@@ -138,8 +138,8 @@ def resolve_channels(meta, channels_found):
                          'for' % (ch, sampler))
             worst = 'unrepresentable'
         elif sampler in AUDIO_SAMPLERS:
-            notes.append("iChannel%s is audio: mapped to VS-2's fftTex "
-                         "spectrum" % ch)
+            notes.append("iChannel%s is audio: mapped to VS-2's audio input, "
+                         "fftTex" % ch)
             if worst != 'unrepresentable':
                 worst = 'audio'
         elif sampler in REPRESENTABLE_SAMPLERS:

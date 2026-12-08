@@ -218,15 +218,15 @@ GATES = [
             'channels={"iChannel0":{"sampler":"buffer"}} refuses, and the same '
             'shader with sampler "texture" converts. A buffer, cubemap or '
             'keyboard channel has no VS-2 input at all. Decided from supplied '
-            'metadata, never guessed. An audio channel was refused here until '
-            'ticket 05; it now converts against fftTex, and only a sample '
-            'shape the rewrite does not cover is declined '
+            'metadata, never guessed. A channel declared `audio` was refused '
+            'here until ticket 05; it now converts against fftTex, and only a '
+            'sample shape the rewrite does not cover is declined '
             '(shadertoy-audio-sample-shape).'
         ),
         allows=(
             'A channel declared as a texture/video/2d converts and is marked '
-            'CONFIRMED rather than unverified. An audio channel converts '
-            'against fftTex. A channel with no declaration at all still '
+            'CONFIRMED rather than unverified. A channel declared `audio` '
+            'converts against fftTex. A channel with no declaration at all still '
             'converts, just unverified - refusing every unknown channel would '
             'block the common single-user-image shader.'
         ),
@@ -238,12 +238,11 @@ GATES = [
         reason='unrecognised audio sample shape',
         evidence=(
             'The audio rewrite covers the shapes the corpus actually uses: '
-            'texture(iChannel0, uv), a third bias argument '
-            '(tests/real_shadertoy_glitch.txt:86), textureLod and texelFetch. '
-            'Any other shape - for example passing iChannel0 to a helper, or '
-            'textureGrad - has no faithful stAudioTex form, and leaving the '
-            'identifier for the imageTex rename would sample the wrong '
-            'texture. An unhandled shape is declined, not guessed.'
+            'texture(iChannel0, uv), a third bias argument, textureLod and '
+            'texelFetch. Any other shape - for example passing iChannel0 to a '
+            'helper, or textureGrad - has no faithful stAudioTex form, and '
+            'leaving the identifier for the imageTex rename would sample the '
+            'wrong texture. An unhandled shape is declined, not guessed.'
         ),
         allows=(
             'A body whose audio samples are all texture/textureLod/texelFetch '
