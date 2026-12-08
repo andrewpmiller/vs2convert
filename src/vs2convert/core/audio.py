@@ -54,8 +54,9 @@ def render_hz_to_x(spec: BandSpec) -> list:
     return [
         "// Measured FFT layout (2026-12-07, VS 2 2.4.0, 48 kHz): x is a spectrum",
         "// position, not a frequency. The log law does not describe below 100 Hz.",
-        "// Recalibrate these on a different build or sample rate, and keep",
-        "// FFT_MIN_HZ above 0 (hzToX divides by it).",
+        "// FFT_MAX_HZ = 24000 is Nyquist at 48 kHz; the axis top tracks the host",
+        "// rate, so set it to the host's Nyquist (22050 at 44.1 kHz). Keep",
+        "// FFT_MIN_HZ above 0 (hzToX divides by it) and recalibrate on another build.",
         "const float FFT_MIN_HZ = %s;" % _f(spec.fft_min_hz),
         "const float FFT_MAX_HZ = %s;" % _f(spec.fft_max_hz),
         "const float FFT_LOG    = %s;" % ('1.0' if spec.log_spacing else '0.0'),
