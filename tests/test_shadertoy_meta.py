@@ -102,6 +102,16 @@ class VerdictTests(unittest.TestCase):
         self.assertIn('fftTex', r.frag)
         self.assertNotIn('imageTex', r.frag)
 
+    def test_metadata_is_ignored_for_isf(self):
+        """A sidecar sits next to an ISF file too, but ISF carries its own
+        declarations, so a buffer declaration must not leak into it."""
+        isf = ('/*{"INPUTS": [{"NAME": "Zoom", "TYPE": "float",'
+               ' "DEFAULT": 0.5, "MIN": 0.0, "MAX": 1.0}]}*/\n'
+               'void main() { gl_FragColor = vec4(vec3(Zoom), 1.0); }\n')
+        r = convert(isf, meta={'channels': {'iChannel0': {
+            'sampler': 'buffer'}}})
+        self.assertTrue(r.ok, r.rejections)
+
 
 SOUND_BODY = ('void mainImage(out vec4 f, in vec2 c){'
               ' vec2 uv = c / iResolution.xy;'
@@ -151,16 +161,6 @@ class SoundChannelTests(unittest.TestCase):
         self.assertFalse(r.ok)
         self.assertIn('too-many-parameters',
                       [x.gate for x in r.rejections])
-
-    def test_metadata_is_ignored_for_isf(self):
-        """A sidecar sits next to an ISF file too, but ISF carries its own
-        declarations, so a buffer declaration must not leak into it."""
-        isf = ('/*{"INPUTS": [{"NAME": "Zoom", "TYPE": "float",'
-               ' "DEFAULT": 0.5, "MIN": 0.0, "MAX": 1.0}]}*/\n'
-               'void main() { gl_FragColor = vec4(vec3(Zoom), 1.0); }\n')
-        r = convert(isf, meta={'channels': {'iChannel0': {
-            'sampler': 'buffer'}}})
-        self.assertTrue(r.ok, r.rejections)
 
 
 if __name__ == '__main__':
