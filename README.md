@@ -76,7 +76,7 @@ Other common runs:
 ```sh
 vs2convert shader.fs --dry-run        # print the result, write nothing
 vs2convert shader.fs --verify         # convert, then render and measure it
-vs2convert shader.fs --audio          # also write shader_audio.frag
+vs2convert shader.fs --meta pass.json # use Shadertoy pass/channel metadata
 cat shader.glsl | vs2convert - out.frag
 ```
 
@@ -146,6 +146,27 @@ is not a drop-in replacement for every channel type, so the output is marked
 and you should look at it in VS 2 before trusting it. The file is written and
 the run exits 0. With `--strict` the run exits 5 instead, and writes nothing.
 
+## Audio
+
+Audio is not a flag, and a conversion always writes one file. There are two
+paths, and they are not interchangeable.
+
+**A Shadertoy sound channel.** A source whose channel metadata declares
+`audio` converts to one `.frag` that reads VS 2's `fftTex` sampler. The
+manifest gains a `react` knob (default 1.0, no `min`/`max`): it scales the
+sampled level, so the shader reacts on load and `react` at 0 is silence. The
+emitted reader's spectrum row is real; VS 2 supplies no waveform, so the
+waveform row is a labelled, time-based stand-in. Declare the channel in
+`--meta` or a `.stmeta.json` sidecar; without that declaration the channel
+keeps the ordinary image/UNVERIFIED handling.
+
+**A plain material.** Its audio reactivity is wired in VS 2's Matrix, not by
+the converter. Load the `.frag`, set a baseline, then map a knob to an audio
+amplitude trigger or an isolated spectrum band. Good candidates by material
+family: motion and scale to bass, colour to highs. The seven knobs a plain
+conversion writes are the visual controls the Matrix drives; no knob is spent
+on audio.
+
 ## Options
 
 **`--verify`** renders the converted file headlessly and prints the measured
@@ -166,30 +187,6 @@ image-input and channel limits, the 7-parameter budget, or a source with no
 
 **`--strict`** exits 5 if the conversion is only `UNVERIFIED`, and writes
 nothing. Use it in scripts that should not accept a maybe.
-
-**`--audio`** writes two files from one input: `<name>.frag`, the plain
-conversion, and `<name>_audio.frag` with a `react` knob and one knob driven by
-the audio bands. A source that declares a Shadertoy sound channel gets 05's
-made-up spectrum in the plain file, so the companion is the one that reads
-`fftTex`; every other source keeps the plain body it would get without
-`--audio`. When the plain manifest already uses all seven slots, the knob in slot
-5 (index 4) becomes a `const <NAME>_BASE` so `react` can take the slot; with
-fewer than seven, nothing is demoted. The pair carries different UUIDs, so
-VS 2 treats them as two Materials. Without `--audio`, output is byte-identical
-to before. Needs an explicit
-output path with stdin, and cannot be combined with `--dry-run`.
-
-**`--bass LO-HI`, `--mid LO-HI`, `--high LO-HI`** set the three band ranges
-in Hz for `--audio` (defaults `40-150`, `250-2000`, `4000-12000`). LO must be
-at least 0 and less than HI. The ranges are emitted into the audio file as
-constants; retune them there or here.
-
-**`--react KNOB=BAND:STRENGTH[,...]`** picks which knob the audio file drives,
-e.g. `--react glow=bass:1,mid:0.5`. Repeatable for more knobs. Bands are
-`bass`, `mid` and `high`; strength 1 moves the knob a quarter of its range at
-full band. Without `--react`, bass drives the first knob at strength 1. With
-no knobs at all, the audio file gets `react` and the reader, and the run says
-why nothing is driven.
 
 **`--meta FILE`** supplies Shadertoy pass and channel metadata. The tool also
 looks for `<stem>.stmeta.json` beside the source, a lone `*.stmeta.json` in
