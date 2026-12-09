@@ -69,7 +69,7 @@ slot can hold many things, and only the shader page says which.
 | no sidecar, or the channel is absent from it | Converts, marked **UNVERIFIED**; `--strict` exits 5 |
 | declared with no `sampler` | Converts, marked **UNVERIFIED** |
 | `buffer`, `cube`, `cubemap`, `keyboard` | **Declined**: `shadertoy-unrepresentable-channel` |
-| `audio` | Converts; the shader reads `fftTex` through an emitted `stAudioTex`, and the manifest gains a `react` knob (default 1.0) that scales the read to silence at 0. The spectrum row is real; the waveform row is a labelled stand-in. No companion file is written |
+| `audio` | Converts when the body reads the channel and a slot is free for `react`; the shader reads `fftTex` through an emitted `stAudioTex`, and the manifest carries a `react` knob (default 1.0) that scales the read to silence at 0. The spectrum row is real; the waveform row is a labelled stand-in. No companion file is written |
 
 Two rules hold regardless of the sidecar:
 

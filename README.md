@@ -148,24 +148,28 @@ the run exits 0. With `--strict` the run exits 5 instead, and writes nothing.
 
 ## Audio
 
-Audio is not a flag, and a conversion always writes one file. There are two
-paths, and they are not interchangeable.
+Audio is not a flag. A successful conversion writes one `.frag`, never a
+companion. There are two paths, and they are not interchangeable.
 
 **A Shadertoy sound channel.** A source whose channel metadata declares
-`audio` converts to one `.frag` that reads VS 2's `fftTex` sampler. The
-manifest gains a `react` knob (default 1.0, no `min`/`max`): it scales the
-sampled level, so the shader reacts on load and `react` at 0 is silence. The
-emitted reader's spectrum row is real; VS 2 supplies no waveform, so the
-waveform row is a labelled, time-based stand-in. Declare the channel in
-`--meta` or a `.stmeta.json` sidecar; without that declaration the channel
-keeps the ordinary image/UNVERIFIED handling.
+`audio` converts to one `.frag` that reads VS 2's `fftTex` sampler, provided
+the body reads that channel and the source has a free slot for `react`. The
+manifest carries a `react` knob (default 1.0, no `min`/`max`); a source that
+already declares `react` keeps it, forced to 1.0. `react` scales the sampled
+level, so the shader reacts on load and `react` at 0 is silence. The emitted
+reader's spectrum row is real; VS 2 supplies no waveform, so the waveform row
+is a labelled, time-based stand-in. Declare the channel in pass metadata:
+`--meta`, a `.stmeta.json` sidecar, or an inline `/*{...}*/` block. Without a
+declaration the channel keeps the ordinary image/UNVERIFIED handling. A
+source with no free slot, or a sample shape the reader cannot express, is
+declined rather than written wrong.
 
 **A plain material.** Its audio reactivity is wired in VS 2's Matrix, not by
 the converter. Load the `.frag`, set a baseline, then map a knob to an audio
 amplitude trigger or an isolated spectrum band. Good candidates by material
-family: motion and scale to bass, colour to highs. The seven knobs a plain
-conversion writes are the visual controls the Matrix drives; no knob is spent
-on audio.
+family: motion and scale to bass, colour to highs. The up-to-seven knobs a
+plain conversion writes are the visual controls the Matrix drives; no knob is
+spent on audio.
 
 ## Options
 
@@ -222,7 +226,9 @@ The message names the gate, so start there.
 - **A channel the metadata declares (exit 1)** means the source reads a
   channel VS 2 has no input for (buffer, cubemap, keyboard). Change the
   channel to a texture, or convert by hand. `--force` does not override it.
-  An `audio` channel is not declined: it reads VS 2's `fftTex` sampler.
+  An `audio` channel is not declined for being audio: it reads VS 2's
+  `fftTex` sampler. It can still be declined if the source has no free slot
+  for `react` or uses a sample shape the reader cannot express.
 - **"would overwrite"** means the output path is the input, whether you named
   it or the default `.frag` would replace a `.frag` input. Give the output a
   different name.
