@@ -125,7 +125,7 @@ class SoundChannelTests(unittest.TestCase):
     def test_one_fragment_with_react_full_by_default(self):
         r = convert(SOUND_BODY, meta=SOUND_META)
         self.assertTrue(r.ok, r.rejections)
-        self.assertIsNone(r.audio_frag)
+        self.assertFalse(hasattr(r, 'audio_frag'), 'no companion is reported')
         react = [p for p in r.manifest['parameters']
                  if p['name'] == 'react']
         self.assertEqual([{'name': 'react', 'default': 1.0}], react)

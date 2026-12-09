@@ -40,7 +40,6 @@ class ConversionResult:
     rejections: List[Rejection]
     format: Optional[str]
     source_name: Optional[str]
-    audio_frag: Optional[str] = None
 
 
 # What the user can do about each refusal. Kept here, not in the CLI, so a
@@ -106,27 +105,20 @@ def _decline(source_name, fmt, warnings, rejections) -> ConversionResult:
         rejections=list(rejections),
         format=fmt,
         source_name=source_name,
-        audio_frag=None,
     )
 
 
 def convert(source: str, *, name: Optional[str] = None, force: bool = False,
             meta: Optional[Dict] = None,
-            validate: bool = True, emit_audio_pair: bool = False,
-            audio_options: Optional[Dict] = None) -> ConversionResult:
+            validate: bool = True) -> ConversionResult:
     """Convert a shader source string to a VS-2 `.frag`.
 
     Never raises on a bad source: declines come back as `rejections`.
     `ok=True` means the body was produced AND (unless `validate=False`)
     passed the structural validator.
-
-    `emit_audio_pair=True` (ticket 07) also builds the audio-reactive
-    companion and returns it as `audio_frag`; both fragments are validated.
-    `audio_options` carries the CLI's `bands`/`drives` for that companion.
     """
     try:
-        return _convert_checked(source, name, force, meta, validate,
-                                emit_audio_pair, audio_options)
+        return _convert_checked(source, name, force, meta, validate)
     except Exception as exc:  # the contract boundary, deliberately broad
         return _decline(
             name, None, [],
@@ -135,9 +127,7 @@ def convert(source: str, *, name: Optional[str] = None, force: bool = False,
                      % (type(exc).__name__, exc))])
 
 
-def _convert_checked(source, name, force, meta, validate,
-                     emit_audio_pair=False, audio_options=None
-                     ) -> ConversionResult:
+def _convert_checked(source, name, force, meta, validate) -> ConversionResult:
     # One call decides: it returns the format and every suitability error,
     # and it re-runs detection internally. Calling detect_format as well
     # would just duplicate the same errors.
@@ -162,16 +152,13 @@ def _convert_checked(source, name, force, meta, validate,
             return _decline(name, fmt, warnings, rejections)
 
     try:
-        report = _convert(source, fmt, name or "shader", force=force, meta=meta,
-                          audio_pair=dict(audio_options or {})
-                          if emit_audio_pair else None)
+        report = _convert(source, fmt, name or "shader", force=force, meta=meta)
     except ConversionError as exc:
         gate = exc.gate or "internal-error"
         return _decline(name, fmt, warnings,
                         [_reject("convert", gate, str(exc))])
 
     frag = report["frag"]
-    audio_frag = report.get("audio_frag")
     warnings.extend(report.get("warnings") or [])
     baked = list(report.get("baked") or [])
     manifest = report.get("manifest")
@@ -179,21 +166,18 @@ def _convert_checked(source, name, force, meta, validate,
 
     rejections = []
     if validate:
-        for content in (frag, audio_frag):
-            if not content:
-                continue
-            try:
-                check = run_validation(content, name or "shader")
-            except Exception as exc:
-                rejections.append(_reject(
-                    "validate", "internal-error",
-                    "validation failed unexpectedly: %s: %s"
-                    % (type(exc).__name__, exc)))
-            else:
-                for message in check.get("errors") or []:
-                    rejections.append(
-                        _reject("validate", "structural-validation", message))
-                warnings.extend(check.get("warnings") or [])
+        try:
+            check = run_validation(frag, name or "shader")
+        except Exception as exc:
+            rejections.append(_reject(
+                "validate", "internal-error",
+                "validation failed unexpectedly: %s: %s"
+                % (type(exc).__name__, exc)))
+        else:
+            for message in check.get("errors") or []:
+                rejections.append(
+                    _reject("validate", "structural-validation", message))
+            warnings.extend(check.get("warnings") or [])
 
     if rejections:
         return _decline(name, fmt, warnings, rejections)
@@ -208,5 +192,4 @@ def _convert_checked(source, name, force, meta, validate,
         rejections=[],
         format=fmt,
         source_name=name,
-        audio_frag=audio_frag,
     )

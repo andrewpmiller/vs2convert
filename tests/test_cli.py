@@ -71,16 +71,6 @@ STATIC_ISF = ('/*{"INPUTS": [{"NAME": "Zoom", "TYPE": "float",'
               '    gl_FragColor = vec4(vec3(uv.x * 60.0 * Zoom), 1.0);\n'
               '}\n')
 
-# Seven knobs: --audio must spend one slot on react and demote slot 4.
-SEVEN_ISF = ('/*{"INPUTS": [%s]}*/\n'
-             'void main() {\n'
-             '    vec2 uv = gl_FragCoord.xy / RENDERSIZE.xy;\n'
-             '    gl_FragColor = vec4(vec3((%s) / 7.0) * uv.x, 1.0);\n'
-             '}\n' % (
-                 ', '.join('{"NAME": "p%d", "TYPE": "float", "DEFAULT": 0.5,'
-                           ' "MIN": 0, "MAX": 1}' % i for i in range(7)),
-                 ' + '.join('p%d' % i for i in range(7))))
-
 _ABSENT = object()
 
 
@@ -664,105 +654,6 @@ class CliInnerPathTests(unittest.TestCase):
         code, out = self._run(['--strict', src])
         self.assertEqual(code, 5, out)
         self.assertIn('UNVERIFIED under --strict', out)
-
-
-class AudioPairCliTests(unittest.TestCase):
-    """`--audio` writes the plain file and its audio-reactive companion."""
-
-    def setUp(self):
-        self.dir = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.dir)
-        self.src = os.path.join(self.dir, 'pair.fs')
-        with open(self.src, 'w') as f:
-            f.write(SEVEN_ISF)
-
-    def _manifests(self, names):
-        import json
-        import re
-        out = []
-        for name in names:
-            with open(os.path.join(self.dir, name)) as f:
-                text = f.read()
-            block = re.search(r'/\*(.*?)\*/', text, re.S).group(1)
-            out.append(json.loads(block))
-        return out
-
-    def test_writes_the_pair_in_a_temp_dir(self):
-        r = run(['pair.fs', '--audio'], self.dir)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(sorted(['pair.fs', 'pair.frag', 'pair_audio.frag']),
-                         sorted(os.listdir(self.dir)))
-        plain, audio = self._manifests(['pair.frag', 'pair_audio.frag'])
-        self.assertNotIn('react', [p['name'] for p in plain['parameters']])
-        self.assertEqual(4, [p['name'] for p in audio['parameters']]
-                         .index('react'))
-        self.assertNotEqual(plain['uuid'], audio['uuid'])
-        self.assertIn('pair.frag', r.stdout)
-        self.assertIn('pair_audio.frag', r.stdout)
-
-    def test_explicit_output_gets_an_audio_companion(self):
-        r = run(['pair.fs', 'out.frag', '--audio'], self.dir)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertTrue(os.path.exists(os.path.join(self.dir, 'out.frag')))
-        self.assertTrue(os.path.exists(os.path.join(self.dir, 'out_audio.frag')))
-
-    def test_companion_cannot_overwrite_the_input(self):
-        src = os.path.join(self.dir, 'foo_audio.frag')
-        with open(src, 'w') as f:
-            f.write(SEVEN_ISF)
-        r = run(['foo_audio.frag', 'foo.frag', '--audio'], self.dir)
-        self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
-        self.assertIn('refusing to overwrite', r.stdout)
-        with open(src) as f:
-            self.assertIn('INPUTS', f.read())
-
-    def test_audio_with_dry_run_exits_2(self):
-        r = run(['pair.fs', '--audio', '--dry-run'], self.dir)
-        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-        self.assertIn('--audio', r.stderr)
-        self.assertFalse(os.path.exists(os.path.join(self.dir, 'pair.frag')))
-
-    def test_audio_with_stdin_needs_an_explicit_output(self):
-        r = run(['-', '--audio'], self.dir, stdin=SEVEN_ISF)
-        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-        self.assertIn('OUTPUT is required', r.stderr)
-
-    def test_audio_options_without_audio_are_refused_not_ignored(self):
-        for flag in (['--bass', '40-150'], ['--mid', '250-2000'],
-                     ['--high', '4000-12000'], ['--react', 'p0=bass:1']):
-            with self.subTest(flag=flag[0]):
-                r = run(['pair.fs'] + flag, self.dir)
-                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-                self.assertIn('only applies with --audio', r.stderr)
-                self.assertFalse(
-                    os.path.exists(os.path.join(self.dir, 'pair.frag')))
-
-    def test_react_needs_a_known_knob(self):
-        r = run(['pair.fs', '--audio', '--react', 'nope=bass:1'], self.dir)
-        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-        self.assertIn('unknown knob', r.stderr)
-        self.assertFalse(os.path.exists(os.path.join(self.dir, 'pair.frag')))
-
-    def test_react_needs_a_known_band(self):
-        r = run(['pair.fs', '--audio', '--react', 'p0=treble:1'], self.dir)
-        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-        self.assertIn('unknown band', r.stderr)
-
-    def test_band_range_must_be_ordered_and_non_negative(self):
-        for value in ('150-40', '-1-40'):
-            with self.subTest(value=value):
-                r = run(['pair.fs', '--audio', '--bass', value], self.dir)
-                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-
-    def test_react_produces_the_requested_drive(self):
-        r = run(['pair.fs', '--audio', '--react', 'p0=bass:1,mid:0.5'],
-                self.dir)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        with open(os.path.join(self.dir, 'pair_audio.frag')) as f:
-            text = f.read()
-        self.assertIn(
-            'float p0Eff = clamp(p0 + 0.25 * 1.0 * '
-            '(1.0 * bassLv + 0.5 * midLv), 0.0, 1.0);', text)
 
 
 if __name__ == '__main__':

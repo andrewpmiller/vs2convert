@@ -465,34 +465,6 @@ class ShadertoyMetaTests(unittest.TestCase):
                         frag.index('float hzToX'),
                         'float declarations must follow the precision block')
 
-    def test_audio_disabled_emits_the_plain_spectrum(self):
-        report = convert(self.SRC, 'Shadertoy', 'p', audio=False, meta={
-            'channels': {'iChannel0': {'sampler': 'audio'}}})
-        self.assertIn(
-            "    return 0.3 * exp(-x * 3.0) * (0.6 + 0.4 * "
-            "sin(x * 40.0 + time * 2.0)); // no audio in the plain version: "
-            "a slow made-up spectrum",
-            report['frag'])
-        self.assertNotIn('texture(fftTex', report['frag'])
-
-    def test_the_plain_spectrum_is_reachable_and_time_dependent(self):
-        # A string assertion can pass on a dead branch: prove the made-up
-        # spectrum is called by the rewritten body and changes with time.
-        import math
-        report = convert(self.SRC, 'Shadertoy', 'p', audio=False, meta={
-            'channels': {'iChannel0': {'sampler': 'audio'}}})
-        frag = report['frag']
-        self.assertIn('stAudioTex(', frag)
-        line = next(l for l in frag.splitlines()
-                    if 'made-up spectrum' in l)
-        expr = line.split('return', 1)[1].split(';', 1)[0]
-        values = []
-        for t in (0.0, 1.0):
-            glsl = re.sub(r'\btime\b', str(t), expr)
-            glsl = re.sub(r'\bx\b', '0.4', glsl)
-            values.append(eval(glsl, {'exp': math.exp, 'sin': math.sin}))
-        self.assertNotEqual(values[0], values[1])
-
     def test_hz_to_x_is_emitted_once(self):
         report = convert(self.SRC, 'Shadertoy', 'p', meta={
             'channels': {'iChannel0': {'sampler': 'audio'}}})

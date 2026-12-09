@@ -15,7 +15,6 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from . import __version__, api
-from .core.audio import BandSpec
 from .core.detector import detect_format
 from .core.report import Reporter
 from .core.shadertoy_meta import load_meta
@@ -23,10 +22,6 @@ from .core.shadertoy_meta import load_meta
 # Where a declined conversion is reported. Kept in one place: it is printed
 # on every decline, so it must be right.
 ISSUES_URL = "https://github.com/andrewpmiller/vs2convert/issues/new"
-
-# `--bass 40-150`: a non-negative low bound and a higher high bound.
-_BAND_RANGE_RE = re.compile(
-    r'\s*(-?\d+(?:\.\d+)?)\s*-\s*(-?\d+(?:\.\d+)?)\s*')
 
 
 def main():
@@ -54,7 +49,6 @@ Pass metadata:
 
 Examples:
   vs2convert shader.fs                    # writes shader.frag beside it
-  vs2convert shader.fs --audio            # also writes shader_audio.frag
   vs2convert shader.fs out.frag --verify
   cat shader.glsl | vs2convert - out.frag  # stdin needs an explicit output
 """)
@@ -68,21 +62,6 @@ Examples:
                              "vs2convert[render])")
     parser.add_argument("--dry-run", action="store_true",
                         help="Print the shader instead of writing it")
-    parser.add_argument("--audio", action="store_true",
-                        help="Also write <name>_audio.frag: the same shader "
-                             "with a react knob and one band-driven knob "
-                             "(needs an explicit output with stdin)")
-    parser.add_argument("--bass", metavar="LO-HI",
-                        help="Bass band in Hz for --audio (default 40-150)")
-    parser.add_argument("--mid", metavar="LO-HI",
-                        help="Mid band in Hz for --audio (default 250-2000)")
-    parser.add_argument("--high", metavar="LO-HI",
-                        help="High band in Hz for --audio (default 4000-12000)")
-    parser.add_argument("--react", metavar="KNOB=BAND:STRENGTH[,...]",
-                        action="append",
-                        help="Drive a knob from the bands in the --audio file, "
-                             "e.g. glow=bass:1,mid:0.5 (repeatable; default "
-                             "bass drives the first knob at 1.0)")
     parser.add_argument("--force", action="store_true",
                         help="Convert past a capability gate (not past HLSL)")
     parser.add_argument("--meta", metavar="FILE",
@@ -94,28 +73,6 @@ Examples:
     parser.add_argument("--version", action="version",
                         version="%(prog)s " + __version__)
     args = parser.parse_args()
-
-    if args.audio and args.dry_run:
-        parser.error("--audio writes two files; it cannot be combined with "
-                     "--dry-run")
-    if not args.audio:
-        stray = [flag for flag, value in (
-            ("--bass", args.bass), ("--mid", args.mid),
-            ("--high", args.high), ("--react", args.react))
-            if value is not None]
-        if stray:
-            parser.error("%s only applies with --audio" % ", ".join(stray))
-
-    audio_options = None
-    if args.audio:
-        base = BandSpec()
-        audio_options = {
-            'bands': BandSpec(
-                bass=_band_range(parser, "--bass", args.bass, base.bass),
-                mid=_band_range(parser, "--mid", args.mid, base.mid),
-                high=_band_range(parser, "--high", args.high, base.high)),
-            'drives': _react_specs(parser, args.react),
-        }
 
     # --dry-run's contract is `the shader on stdout`, so the run's own
     # output goes to stderr. Otherwise `vs2convert --dry-run x > out.frag`
@@ -165,17 +122,12 @@ Examples:
     # --- convert --------------------------------------------------------------
     r.step("converting")
     result = api.convert(source, name=source_path.stem if source_path else "stdin",
-                         force=args.force, meta=meta,
-                         emit_audio_pair=args.audio,
-                         audio_options=audio_options)
+                         force=args.force, meta=meta)
 
     if not result.ok:
         _report_decline(r, name, result, source, sys.argv[1:])
         sys.exit(3 if any(x.stage == "suitability" for x in result.rejections)
                  else 1)
-
-    if args.audio:
-        _check_react_knobs(parser, audio_options['drives'], result.params)
 
     for item in result.baked:
         r.note("baked: %s" % item)
@@ -192,19 +144,13 @@ Examples:
         output_path = Path(args.output)
     else:
         output_path = source_path.with_suffix(".frag")
-    companion_path = output_path.with_name(
-        output_path.stem + "_audio" + output_path.suffix)
     # The guard must cover an explicit output too: `vs2convert in.fs in.fs`
     # used to overwrite the source and report success.
-    targets = [output_path]
-    if args.audio:
-        targets.append(companion_path)
     if source_path is not None:
-        for target in targets:
-            if target.resolve() == source_path.resolve():
-                _fail(r, name, "refusing to overwrite the input",
-                      ["the output path is the input file: %s" % target.name],
-                      "pass a different output filename", 4)
+        if output_path.resolve() == source_path.resolve():
+            _fail(r, name, "refusing to overwrite the input",
+                  ["the output path is the input file: %s" % output_path.name],
+                  "pass a different output filename", 4)
 
     stats = ["%s \u00b7 %d param%s" % (result.format, len(result.params),
                                         "" if len(result.params) == 1 else "s")]
@@ -218,9 +164,6 @@ Examples:
         except ImportError:
             _unavailable(r, name)
         fragments = [("rendered", result.frag, output_path.stem)]
-        if args.audio:
-            fragments.append(("audio rendered", result.audio_frag,
-                              companion_path.stem))
         for label, frag, stem in fragments:
             verification = run_verification(frag, stem)
             if not verification["passed"]:
@@ -262,74 +205,11 @@ Examples:
               [str(output_path.parent)], "pass a filename, not a path", 4)
     try:
         output_path.write_text(result.frag, encoding="utf-8")
-        if args.audio:
-            companion_path.write_text(result.audio_frag, encoding="utf-8")
     except OSError as exc:
         _fail(r, name, "could not write", [str(exc)], None, 4)
 
-    wrote = output_path.name
-    if args.audio:
-        wrote += " + " + companion_path.name
-    r.success(name, wrote=wrote, stats=stats)
+    r.success(name, wrote=output_path.name, stats=stats)
     return 0
-
-
-def _band_range(parser, flag, value, default):
-    if value is None:
-        return default
-    m = _BAND_RANGE_RE.fullmatch(value)
-    if not m:
-        parser.error("%s wants LO-HI in Hz (e.g. 40-150), got %r"
-                     % (flag, value))
-    lo, hi = float(m.group(1)), float(m.group(2))
-    if lo < 0:
-        parser.error("%s: the low frequency must be >= 0" % flag)
-    if lo >= hi:
-        parser.error("%s: LO must be less than HI" % flag)
-    return (lo, hi)
-
-
-def _react_specs(parser, specs):
-    """`--react glow=bass:1,mid:0.5` -> [(knob, bass, mid, high)] or None."""
-    seen = {}
-    for spec in specs or []:
-        if '=' not in spec:
-            parser.error("--react wants KNOB=BAND:STRENGTH, got %r" % spec)
-        knob, text = spec.split('=', 1)
-        knob = knob.strip()
-        if not re.fullmatch(r'[A-Za-z_]\w*', knob):
-            parser.error("--react: %r is not a knob name" % knob)
-        terms = {}
-        for part in text.split(','):
-            if ':' not in part:
-                parser.error("--react: %r wants BAND:STRENGTH, got %r"
-                             % (spec, part))
-            band, strength = part.split(':', 1)
-            band = band.strip().lower()
-            if band not in ('bass', 'mid', 'high'):
-                parser.error("--react: unknown band %r (bass, mid or high)"
-                             % band)
-            try:
-                terms[band] = float(strength)
-            except ValueError:
-                parser.error("--react: %r is not a number" % strength)
-        seen[knob] = (terms.get('bass', 0.0), terms.get('mid', 0.0),
-                      terms.get('high', 0.0))
-    return [(k,) + v for k, v in seen.items()] or None
-
-
-def _check_react_knobs(parser, drives, params):
-    """Known-knob check needs the converted manifest, so it runs after it."""
-    if not drives:
-        return
-    names = [p['name'] for p in params]
-    for knob, *_ in drives:
-        if knob not in names:
-            parser.error("--react: unknown knob %r (the manifest has: %s)"
-                         % (knob, ', '.join(names) or 'none'))
-        if len(names) == 7 and knob == names[4]:
-            parser.error("--react: %r is demoted to %s_BASE in the audio file, "
-                         "so it cannot be driven" % (knob, knob.upper()))
 
 
 def _report_decline(r, name, result, source, argv=None):

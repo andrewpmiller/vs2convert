@@ -196,10 +196,10 @@ def _load_default_texture(ctx):
 def _audio_texture(ctx, level=None):
     """Synthetic audio input for the headless harness.
 
-    Row 0 is the row `band()` samples; values vary with x so a band's level
-    is nonzero. `level` fills the row flat instead, which is what the reaction
-    gate compares. VS 2 supplies the real audio input; this exists so a
-    companion compiles and renders here.
+    Row 0 is the spectrum row the sound reader samples; values vary with x so
+    the level is nonzero. `level` fills the row flat instead, which is what the
+    reaction gate compares. VS 2 supplies the real audio input; this exists so
+    a sound-reading shader compiles and renders here.
     """
     import numpy as np
     if level is None:
