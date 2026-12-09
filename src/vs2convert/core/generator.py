@@ -675,12 +675,13 @@ def _audio_variant(body: str, params: list, ranges: dict, warnings: list,
 
     options = options or {}
     bands = options.get('bands') or BandSpec()
-    params = [dict(p) for p in params]
+    # A declared sound channel now carries `react` in its own params (ticket
+    # 01). This builder owns the companion's react slot and its demotion rule,
+    # so remove the source's before choosing where react sits.
+    params = [dict(p) for p in params if p['name'] != 'react']
     n = len(params)
 
-    if any(p['name'] == 'react' for p in params):
-        audio_params, demoted = params, None
-    elif n >= MAX_PARAMS:
+    if n >= MAX_PARAMS:
         demoted = params[4]['name']
         audio_params = params[:4] + [dict(_REACT)] + params[5:]
     else:
@@ -788,13 +789,6 @@ def _audio_variant(body: str, params: list, ranges: dict, warnings: list,
     else:
         body = _insert_after_precision(body, '\n'.join(globals_text) + '\n\n')
 
-    # A declared sound channel's reader was emitted with react fixed at 1.0
-    # (ticket 05 adds no knob). This companion has one, and the reference
-    # scales the level by it, so apply it to the spectrum row too.
-    reader = ('vec2(hzToX(x * 22050.0), 0.0)).r * 0.5')
-    if reader in body:
-        body = body.replace(reader,
-                            reader.replace(' * 0.5', ' * react * 0.5'), 1)
     return body, audio_params
 
 
@@ -857,8 +851,9 @@ def _convert_shadertoy(source: str, report: dict, meta: dict = None,
     """Returns (body, manifest_params).
 
     `audio=True` reads a channel the metadata declares `audio` from the
-    engine's fftTex; `audio=False` emits the same reader with the reference's
-    plain made-up spectrum, so a preview still animates.
+    engine's fftTex, and the body gains a `react` knob (default 1.0) that
+    scales the read to silence at 0; `audio=False` emits the same reader with
+    the reference's plain made-up spectrum, so a preview still animates.
     """
     raw_params = _find_manifest_params(source)
     # iMouse axes become manifest params; collected here and merged below,
@@ -1095,6 +1090,19 @@ def _convert_shadertoy(source: str, report: dict, meta: dict = None,
             params.append({'name': _ax, 'default': 0.5})
     if _audio_reader:
         from .audio import BandSpec, render_audio_tex, render_hz_to_x
+        # The reader scales the sampled level by `react`. It is a normal knob
+        # at the house default (1.0, no min/max), so a fresh material reacts.
+        # With no slot left there is no honest output: dropping `react` leaves
+        # the reader naming an undeclared uniform, and dropping a source knob
+        # leaves the body naming one. Decline rather than emit either.
+        if audio and not any(p['name'] == 'react' for p in params):
+            if len(params) >= MAX_PARAMS:
+                raise ConversionError(
+                    "a channel declared `audio` needs room for its `react` "
+                    "knob, but the source already spends all %d parameter "
+                    "slots. Remove one source parameter, or convert by hand"
+                    % MAX_PARAMS, gate='too-many-parameters')
+            params.append({'name': 'react', 'default': 1.0})
         body = _insert_after_precision(
             body,
             '\n'.join(render_hz_to_x(BandSpec())) + '\n\n'

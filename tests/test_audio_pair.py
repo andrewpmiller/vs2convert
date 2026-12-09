@@ -269,14 +269,6 @@ class DeclaredAudioTests(unittest.TestCase):
         self.assertEqual(1, r.audio_frag.count("float hzToX(float hz)"))
         self.assertEqual(1, r.audio_frag.count("const float FFT_MIN_HZ"))
 
-    def test_react_scales_the_sound_reader_in_the_companion(self):
-        # 05 emitted `* 0.5` because it adds no knob; the companion has one,
-        # and the reference scales the level by it.
-        r = convert(self.SRC, meta=self.AUDIO_META, emit_audio_pair=True)
-        self.assertTrue(r.ok, r.rejections)
-        self.assertIn("texture(fftTex, vec2(hzToX(x * 22050.0), 0.0)).r * "
-                      "react * 0.5", r.audio_frag)
-
     def test_band_follows_hz_to_x_when_both_are_emitted(self):
         src = ('/*{"parameters":[{"name":"glow","default":0.5}]}*/'
                'void mainImage(out vec4 f, in vec2 c){'

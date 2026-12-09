@@ -442,8 +442,8 @@ class ShadertoyMetaTests(unittest.TestCase):
         self.assertIn('fftTex', report['frag'])
         self.assertIn('stAudioTex', report['frag'])
         self.assertNotIn('imageTex', report['frag'])
-        # No knob is added without --audio, so the reader's level stays 1.0.
-        self.assertNotIn(' * react * 0.5', report['frag'])
+        # The reader is scaled by a normal knob, full by default (ticket 01).
+        self.assertIn({'name': 'react', 'default': 1.0}, report['params'])
 
     def test_non_image_channels_keep_their_gate(self):
         for sampler in ('cubemap', 'buffer', 'keyboard'):

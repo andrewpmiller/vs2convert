@@ -112,15 +112,18 @@ def render_audio_tex(audio: bool = True) -> list:
 
     Transcribed from the reference project's shadertoy-converter
     (index.html:934-945), with iTime rewritten to the engine's `time`.
+
     DEVIATION: the reference multiplies the sampled level by `react * 0.5`
-    (index.html:936); this emits `* 0.5`. Source value `react`, shipped 1.0,
-    because ticket 05 adds no knob and 07 owns the react parameter.
+    (index.html:936), where its `react` uniform starts at 2 and tops out at 4
+    (normalised default 0.5, index.html:816). This emits a plain `react`
+    against a 0..1 knob that starts at 1.0: the same gain the reference
+    produces at its own default, and silence at 0.
 
     The waveform row is an approximation: VS 2 has no waveform, so it is
     derived from the spectrum level, matching the reference.
     """
     level = (
-        "    return clamp(texture(fftTex, vec2(hzToX(x * 22050.0), 0.0)).r * 0.5, 0.0, 1.0);"
+        "    return clamp(texture(fftTex, vec2(hzToX(x * 22050.0), 0.0)).r * react, 0.0, 1.0);"
         if audio else
         "    return 0.3 * exp(-x * 3.0) * (0.6 + 0.4 * sin(x * 40.0 + time * 2.0)); // no audio in the plain version: a slow made-up spectrum"
     )

@@ -102,6 +102,40 @@ class VerdictTests(unittest.TestCase):
         self.assertIn('fftTex', r.frag)
         self.assertNotIn('imageTex', r.frag)
 
+
+SOUND_BODY = ('void mainImage(out vec4 f, in vec2 c){'
+              ' vec2 uv = c / iResolution.xy;'
+              ' f = vec4(vec3(texture(iChannel0, uv).r), 1.0); }')
+SOUND_META = {'channels': {'iChannel0': {'sampler': 'audio'}}}
+
+
+class SoundChannelTests(unittest.TestCase):
+    """Ticket 01: one fragment that reacts through a full `react` knob."""
+
+    def test_one_fragment_with_react_full_by_default(self):
+        r = convert(SOUND_BODY, meta=SOUND_META)
+        self.assertTrue(r.ok, r.rejections)
+        self.assertIsNone(r.audio_frag)
+        self.assertEqual([{'name': 'react', 'default': 1.0}],
+                         [p for p in r.params if p['name'] == 'react'])
+        self.assertNotIn('min', r.manifest['parameters'][-1])
+        self.assertNotIn('max', r.manifest['parameters'][-1])
+
+    def test_a_sound_source_that_already_spends_seven_knobs_is_declined(self):
+        # `react` has no slot left. Dropping it would leave the reader naming
+        # an undeclared uniform; dropping a source knob would leave the body
+        # naming one. Decline instead of emitting either.
+        seven = ', '.join('p%d' % i for i in range(7))
+        src = ('/*{"parameters":[%s]}*/'
+               'void mainImage(out vec4 f, in vec2 c){'
+               ' f = vec4(vec3(texture(iChannel0, c / iResolution.xy).r)'
+               ' * (%s), 1.0); }'
+               % (','.join('{"name":"p%d"}' % i for i in range(7)), seven))
+        r = convert(src, meta=SOUND_META)
+        self.assertFalse(r.ok)
+        self.assertIn('too-many-parameters',
+                      [x.gate for x in r.rejections])
+
     def test_metadata_is_ignored_for_isf(self):
         """A sidecar sits next to an ISF file too, but ISF carries its own
         declarations, so a buffer declaration must not leak into it."""
