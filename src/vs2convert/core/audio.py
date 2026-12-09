@@ -1,18 +1,16 @@
 """VS-2 audio grammar, as pure string emitters.
 
-The grammar is one implementation shared by the skill template
-(`docs/templates/audio.frag`) and the Shadertoy audio path. Emit text, never a
-parsed GLSL tree: the output is byte-stable, so a golden test can pin it.
+`hzToX` is shared with the skill template (`docs/templates/audio.frag`); the
+Shadertoy audio path emits it together with `render_audio_tex`. Emit text,
+never a parsed GLSL tree: the output is byte-stable, so a golden test can pin
+it.
 
-The emitted GLSL is the template's `hzToX` text, line for line. The FFT axis
-constants are the measured ones (2026-12-07, VS 2 2.4.0, 48 kHz, Spectrum
-Speed 0.15 s); they are defaults with a re-calibration note, not a claim about
-another build or sample rate.
+The FFT axis constants are the measured ones (2026-12-07, VS 2 2.4.0, 48 kHz,
+Spectrum Speed 0.15 s); they are defaults with a re-calibration note, not a
+claim about another build or sample rate.
 
-The Shadertoy audio path emits `render_hz_to_x` and `render_audio_tex`. A
-conversion produces one file; the band/drive emitters and the `_audio.frag`
-companion are gone (ticket 02), and audio reactivity for every other source
-belongs to the Matrix.
+A conversion produces one file, so audio reactivity for a source that does not
+read its own sound channel belongs to the Matrix.
 """
 
 from dataclasses import dataclass
@@ -22,14 +20,11 @@ __all__ = ['BandSpec', 'render_hz_to_x', 'render_audio_tex']
 
 @dataclass(frozen=True)
 class BandSpec:
-    """Frequency ranges in Hz plus the measured FFT layout constants.
+    """The measured FFT axis constants.
 
     `log_spacing` picks between the log axis and the linear one by emitting
     FFT_LOG = 1.0 or 0.0; `hzToX` always averages both with `mix`.
     """
-    bass: tuple = (40.0, 150.0)
-    mid: tuple = (250.0, 2000.0)
-    high: tuple = (4000.0, 12000.0)
     fft_min_hz: float = 20.0
     fft_max_hz: float = 24000.0
     log_spacing: bool = True
@@ -46,8 +41,8 @@ def _f(v) -> str:
 def render_hz_to_x(spec: BandSpec) -> list:
     """Global-scope text: the measured FFT constants and hzToX.
 
-    Used by the Shadertoy sound reader. The Hz band ranges `BandSpec` still
-    carries are not emitted: only a sound-reading source needs an axis.
+    Used by the Shadertoy sound reader, which maps Shadertoy's spectrum x
+    through this axis.
     """
     return [
         "// Measured FFT layout (2026-12-07, VS 2 2.4.0, 48 kHz): x is a spectrum",
