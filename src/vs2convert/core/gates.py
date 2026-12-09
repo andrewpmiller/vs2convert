@@ -290,20 +290,27 @@ GATES = [
     Gate(
         id='too-many-parameters',
         trigger='more than 7 parameters in a Shadertoy-style "parameters" '
-                'block, or more than 7 uniform declarations',
+                'block, more than 7 uniform declarations, or a declared '
+                'sound channel with 7 parameters and no room for `react`',
         reason='Too many parameters: %d (max 7)',
         evidence=(
             'VS-2 manifests carry at most 7 parameters, and the converter '
             'truncates the emitted manifest to MAX_PARAMS (generator.py:26). '
             'Measured: a Shadertoy source declaring 9 parameters is declined '
-            'by check_suitability before conversion. NOTE: detector.'
-            '_extract_parameters reads "parameters" blocks and uniform '
-            'declarations, NOT ISF INPUTS - measured, a 9-INPUT ISF converts '
-            'with 7 knobs and the surplus is baked to its DEFAULT. That is a '
-            'known gap, not this gate firing.'
+            'by check_suitability before conversion. A declared-audio source '
+            'that already declares 7 parameters is declined by the generator '
+            '(pinned by tests.test_shadertoy_meta.SoundChannelTests): the '
+            'reader needs `react`, and dropping either it or a source knob '
+            'leaves an undeclared uniform. NOTE: '
+            'detector._extract_parameters reads "parameters" blocks and '
+            'uniform declarations, NOT ISF INPUTS - measured, a 9-INPUT ISF '
+            'converts with 7 knobs and the surplus is baked to its DEFAULT. '
+            'That is a known gap, not this gate firing.'
         ),
         allows=(
-            'Exactly 7 parameters converts; the manifest is complete. The '
+            'Exactly 7 parameters converts when no channel is declared '
+            'audio; the manifest is complete. A declared-audio source '
+            'converts while it has a free slot for `react`, and the '
             'generator still bakes surplus params to their defaults when '
             '--force overrides this gate.'
         ),

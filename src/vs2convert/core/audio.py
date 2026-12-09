@@ -115,9 +115,11 @@ def render_audio_tex(audio: bool = True) -> list:
 
     DEVIATION: the reference multiplies the sampled level by `react * 0.5`
     (index.html:936), where its `react` uniform starts at 2 and tops out at 4
-    (normalised default 0.5, index.html:816). This emits a plain `react`
-    against a 0..1 knob that starts at 1.0: the same gain the reference
-    produces at its own default, and silence at 0.
+    (normalised default 0.5, index.html:816). This emits a plain `react`; the
+    caller sets the knob. The sound-channel path defaults it to 1.0, the gain
+    the reference produces at its own default, and silence at 0. The paired
+    companion (ticket 07) defaults it to 0.5, so its gain halves; ticket 02
+    removes that path.
 
     The waveform row is an approximation: VS 2 has no waveform, so it is
     derived from the spectrum level, matching the reference.

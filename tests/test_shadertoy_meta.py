@@ -116,10 +116,26 @@ class SoundChannelTests(unittest.TestCase):
         r = convert(SOUND_BODY, meta=SOUND_META)
         self.assertTrue(r.ok, r.rejections)
         self.assertIsNone(r.audio_frag)
-        self.assertEqual([{'name': 'react', 'default': 1.0}],
-                         [p for p in r.params if p['name'] == 'react'])
-        self.assertNotIn('min', r.manifest['parameters'][-1])
-        self.assertNotIn('max', r.manifest['parameters'][-1])
+        react = [p for p in r.manifest['parameters']
+                 if p['name'] == 'react']
+        self.assertEqual([{'name': 'react', 'default': 1.0}], react)
+        self.assertNotIn('min', react[0])
+        self.assertNotIn('max', react[0])
+
+    def test_a_source_react_knob_is_forced_full_and_flagged(self):
+        # The source's own `react` is now the sound knob too. Keeping its
+        # quarter default would load the read at quarter gain, so the shipped
+        # default is full and the deviation is stated.
+        src = ('/*{"parameters":[{"name":"react","default":0.25}]}*/'
+               'void mainImage(out vec4 f, in vec2 c){'
+               ' f = vec4(vec3(texture(iChannel0, c / iResolution.xy).r)'
+               ' * react, 1.0); }')
+        r = convert(src, meta=SOUND_META)
+        self.assertTrue(r.ok, r.rejections)
+        self.assertEqual([1.0], [p['default'] for p in r.params
+                                 if p['name'] == 'react'])
+        self.assertTrue(any('forced to 1.0' in w for w in r.warnings),
+                        r.warnings)
 
     def test_a_sound_source_that_already_spends_seven_knobs_is_declined(self):
         # `react` has no slot left. Dropping it would leave the reader naming

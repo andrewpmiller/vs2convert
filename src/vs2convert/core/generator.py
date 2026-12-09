@@ -706,7 +706,7 @@ def _audio_variant(body: str, params: list, ranges: dict, warnings: list,
             body = _replace_scoped(body, demoted, demoted, const, guard=True)
         constants.append('const float %s = %s;' % (const, _fmt_num(real)))
 
-    shared = [p['name'] for p in params if p['name'] != 'react']
+    shared = [p['name'] for p in params]
     drives = options.get('drives')
     if drives is None:
         drives = [(shared[0], 1.0, 0.0, 0.0)] if shared else []
@@ -1092,17 +1092,33 @@ def _convert_shadertoy(source: str, report: dict, meta: dict = None,
         from .audio import BandSpec, render_audio_tex, render_hz_to_x
         # The reader scales the sampled level by `react`. It is a normal knob
         # at the house default (1.0, no min/max), so a fresh material reacts.
-        # With no slot left there is no honest output: dropping `react` leaves
-        # the reader naming an undeclared uniform, and dropping a source knob
-        # leaves the body naming one. Decline rather than emit either.
-        if audio and not any(p['name'] == 'react' for p in params):
-            if len(params) >= MAX_PARAMS:
+        # A source that already declares `react` keeps that one knob (it is
+        # now the sound knob too), but its default is forced full so the
+        # read starts where the reference tool starts. With no react and no
+        # free slot there is no honest output: dropping a source knob from
+        # the manifest leaves the body naming an undeclared uniform, and
+        # dropping react leaves the reader naming one. Decline instead.
+        if audio:
+            existing = next((p for p in params if p['name'] == 'react'),
+                            None)
+            if existing is not None:
+                if float(existing['default']) != 1.0:
+                    report['warnings'].append(
+                        "source parameter `react` default %s forced to 1.0: "
+                        "it now also scales the sound read, which starts full "
+                        "(DEVIATION: source %s, shipped 1.0; read gain 1.0 "
+                        "instead of %s)"
+                        % (existing['default'], existing['default'],
+                           existing['default']))
+                    existing['default'] = 1.0
+            elif len(params) >= MAX_PARAMS:
                 raise ConversionError(
                     "a channel declared `audio` needs room for its `react` "
                     "knob, but the source already spends all %d parameter "
                     "slots. Remove one source parameter, or convert by hand"
                     % MAX_PARAMS, gate='too-many-parameters')
-            params.append({'name': 'react', 'default': 1.0})
+            else:
+                params.append({'name': 'react', 'default': 1.0})
         body = _insert_after_precision(
             body,
             '\n'.join(render_hz_to_x(BandSpec())) + '\n\n'
