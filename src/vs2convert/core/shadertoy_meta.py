@@ -18,9 +18,11 @@ HOW TO SUPPLY IT
 ----------------
 Any of these, all equivalent:
 
-  1. A sidecar file next to the body: `my-shader.stmeta.json` beside
-     `my-shader.shadertoy`, or any single `*.stmeta.json` in the directory.
-  2. A JSON block pasted at the TOP of the .txt, in a comment:
+  1. A sidecar file next to the body: `my-shader.stmeta.json` or
+     `my-shader.shadertoy.stmeta.json` beside `my-shader.shadertoy`, or any
+     single `*.stmeta.json` in the directory.
+  2. A JSON block in the first /*...*/ comment block of the .txt, wherever
+     it sits (only that first block is tried):
 
          /*{
              "passes": 1,
@@ -38,12 +40,11 @@ WHAT IT RESOLVES
               sampler is an ordinary user image, reports AUDIO when it is the
               sound channel (converted against `fftTex`), or refuses when the
               channel is a buffer/cubemap/keyboard.
-  passes    : tells the converter which pass writes the screen, instead of
-              assuming the last one.
-  uniforms  : supplies the iChannelResolution-style dimensions if needed.
+  passes / final_pass / uniforms : accepted but ignored. No pass is ever
+              selected from them; the supplied body is converted as-is.
 
-Only `channels` changes the safety verdict. Everything else is refinement:
-absent it, the conversion still happens, just marked unverified.
+Only `channels` changes the safety verdict; without it, the conversion still
+happens, just marked unverified.
 """
 
 import json
@@ -62,7 +63,8 @@ _META_BLOCK_RE = re.compile(r'/\*(.*?)\*/', re.DOTALL)
 
 
 def find_meta_file(body_path):
-    """Sidecar next to the body: <stem>.stmeta.json, else a lone one nearby.
+    """Sidecar next to the body: <stem>.stmeta.json or <full-filename>.stmeta.json,
+    else a lone one nearby.
 
     `None` means there is no file (stdin); only --meta and the inline block
     can supply metadata then.
@@ -82,7 +84,7 @@ def find_meta_file(body_path):
 
 
 def meta_from_source(source):
-    """A JSON block at the very top of the .txt, inside a comment."""
+    """The first /*...*/ block in the .txt, wherever it is, parsed as JSON."""
     m = _META_BLOCK_RE.search(source)
     if not m:
         return None

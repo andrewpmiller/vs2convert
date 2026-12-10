@@ -15,17 +15,28 @@ my-shader.shadertoy      # the body: mainImage(), iTime, iChannel0, ...
 my-shader.stmeta.json    # what the channel slots are bound to
 ```
 
-The sidecar is found automatically when it sits beside the source and matches
-`<stem>.stmeta.json`. As a fallback, if the directory contains exactly one
-`*.stmeta.json`, that file is used — handy when you keep the body and its
-metadata under different names. If two or more sidecars are present and none
-matches the stem, none is used.
+The sidecar is found automatically when it sits beside the source and is named
+either `<stem>.stmeta.json` (`my-shader.stmeta.json` beside
+`my-shader.shadertoy`) or `<full-filename>.stmeta.json`
+(`my-shader.shadertoy.stmeta.json`); if both exist, the stem name is tried
+first. As a fallback, if the directory contains
+exactly one `*.stmeta.json`, that file is used — handy when you keep the body
+and its metadata under different names. If two or more sidecars are present and
+none matches either name, none is used, and resolution falls through to the
+inline block (or to no metadata).
 
 Every path below is equivalent, in this precedence order:
 
 1. `--meta FILE`
-2. the `<stem>.stmeta.json` sidecar (or the lone `*.stmeta.json`)
-3. an inline comment block at the top of the body
+2. a sidecar beside the source (either name above, or the lone `*.stmeta.json`)
+3. the first `/* ... */` comment block in the body, wherever it is
+
+Precedence is not a fallback chain for a broken file: a `--meta` file that is
+missing, or a `--meta`/sidecar file that does not parse, aborts the run with
+exit 1 (`could not read pass metadata`) — it does not fall through to the next
+source. Fix or remove it. The inline block is the exception: only the first
+comment block is tried, so if that block is an ordinary comment rather than
+JSON metadata, there is no inline metadata and later blocks are not looked at.
 
 ## The sidecar
 
@@ -35,16 +46,16 @@ The only key that changes the safety verdict is `channels`:
 {
   "channels": {
     "iChannel0": { "sampler": "texture", "source": "a photo I supplied" }
-  },
-  "passes": 1,
-  "final_pass": 0
+  }
 }
 ```
 
 `sampler` is the important field. `source` is free text and only appears in
 the confirmation message.
 
-The inline form is the same JSON at the very top of the `.shadertoy` file:
+The inline form is the same JSON in a `/*{ ... }*/` block anywhere in the
+`.shadertoy` file — it does not have to be at the top. Only the first comment
+block in the file is tried (see above):
 
 ```
 /*{
@@ -53,9 +64,11 @@ The inline form is the same JSON at the very top of the `.shadertoy` file:
 void mainImage(out vec4 fragColor, in vec2 fragCoord) { ... }
 ```
 
-`passes`, `final_pass` and `uniforms` are accepted for completeness but are
-currently ignored: the converter projects the body onto its final pass from
-the source itself, and never needs the other two.
+`passes`, `final_pass` and `uniforms` are accepted if present but ignored: no
+pass is ever selected from them. The converter converts the one body in the
+source file as supplied — if your Shadertoy shader has several passes, supply
+the body you want converted (the final pass's body, if you want the screen
+image) together with its channel bindings.
 
 ## What VS 2 can represent
 
@@ -81,9 +94,9 @@ Two rules hold regardless of the sidecar:
 
 ## Scope
 
-Metadata is only consulted for Shadertoy-style sources. ISF and GLSLSandbox
-carry their own declarations (or none), so a sidecar next to one of those is
-ignored.
+Metadata is consulted only for Shadertoy-style sources and PlainGLSL sources.
+ISF and GLSLSandbox sources ignore it: `--meta` on one of those is ignored with
+a note, and a sidecar beside one is not loaded.
 
 ## Worked example
 
