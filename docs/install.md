@@ -1,13 +1,15 @@
 # Install vs2convert
 
-Pick one persistent install and you get a `vs2convert` command on your
-`PATH`. The routes are in the order most people should try them.
+Pick the pipx or uv route and you get a permanent `vs2convert` command
+on your `PATH`. The rest covers one-off runs, existing pip setups, and
+virtual environments. The routes are in the order most people should
+try them.
 
 ## pipx (recommended)
 
 `pipx` puts one isolated command on your `PATH`, with nothing to maintain:
 no virtual environment to create yourself, and no packages landing in your
-system Python. Two steps:
+system Python. Two steps, once `pipx` itself is on your machine:
 
 ```sh
 pipx install vs2convert
@@ -40,16 +42,22 @@ uv helps where Python is the problem, because it downloads and manages
 its own Python. The floor above stops mattering. You never install Python
 by hand.
 
-If you do not have uv yet, install it one of these ways:
+If you do not have uv yet, install it with the installer for your
+system. On macOS and Linux:
 
 ```sh
-# macOS and Linux
 curl -LsSf https://astral.sh/uv/install.sh | sh
+```
 
-# Windows, in PowerShell
+On Windows, in PowerShell:
+
+```powershell
 powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
 
-# or, if you already have Homebrew
+Or, if you already have Homebrew:
+
+```sh
 brew install uv
 ```
 
@@ -80,8 +88,9 @@ works too:
 pip install vs2convert
 ```
 
-Last, and only for people who want to work on the tool itself, the
-developer route is a virtual environment you create and maintain:
+Last is the developer route, for people who already work inside
+virtual environments and want the tool inside one. Make the
+environment with a Python that meets the floor above:
 
 ```sh
 python3 -m venv .venv
