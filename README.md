@@ -49,18 +49,15 @@ vs2convert my-shader.fs path/to/output.frag
 ## When it declines
 
 ```text
-$ vs2convert two_ch.txt
-❌ two_ch.txt - declined
-  suitability/shadertoy-multi-channel: reads 2 distinct iChannels
-  (iChannel01); VS-2 binds one imageTex and one fixed audio sampler
-  (fftTex), so the channels would have to be collapsed. Convert by
-  hand
-    VS-2 binds one image. Strip the shader down to a single channel,
-  or convert by hand.
+$ vs2convert eight.shadertoy
+❌ eight.shadertoy - declined
+  suitability/too-many-parameters: Too many parameters: 8 (max 7)
+    VS-2 accepts at most 7 parameters. Remove the extras, or hard-
+  code their values.
   -> fix the source, or convert it by hand
   exit 3 . nothing written
 
-Report this with the source: https://github.com/andrewpmiller/vs2convert/issues/new?title=Declined%3A+two_ch.txt+%28shadertoy-multi-channel%29&body=Command%3A+vs2convert+two_ch.txt%0A%0ARejections%3A%0A-+suitability%2Fshadertoy-multi-channel%3A+reads+2+distinct+iChannels+%28iChannel01%29%3B+VS-2+binds+one+imageTex+and+one+fixed+audio+sampler+%28fftTex%29%2C+so+the+channels+would+have+to+be+collapsed.+Convert+by+hand%0A%0ASource+%28truncated%29%3A%0Avoid+mainImage%28out+vec4+fragColor%2C+in+vec2+fragCoord%29+%7B%0A++++vec2+uv+%3D+fragCoord+%2F+iResolution.xy%3B%0A++++fragColor+%3D+texture%28iChannel0%2C+uv%29+%2B+texture%28iChannel1%2C+uv%29%3B%0A%7D%0A
+Report this with the source: https://github.com/andrewpmiller/vs2convert/issues/new?title=Declined%3A+eight.shadertoy+%28too-many-parameters%29&body=Command%3A+vs2convert+eight.shadertoy%0A%0ARejections%3A%0A-+suitability%2Ftoo-many-parameters%3A+Too+many+parameters%3A+8+%28max+7%29%0A%0ASource+%28truncated%29%3A%0A%2F%2A%7B%0A++++%22parameters%22%3A+%5B%0A++++++++%7B%22name%22%3A+%22p0%22%2C+%22default%22%3A+0.5%7D%2C%0A++++++++%7B%22name%22%3A+%22p1%22%2C+%22default%22%3A+0.5%7D%2C%0A++++++++%7B%22name%22%3A+%22p2%22%2C+%22default%22%3A+0.5%7D%2C%0A++++++++%7B%22name%22%3A+%22p3%22%2C+%22default%22%3A+0.5%7D%2C%0A++++++++%7B%22name%22%3A+%22p4%22%2C+%22default%22%3A+0.5%7D%2C%0A++++++++%7B%22name%22%3A+%22p5%22%2C+%22default%22%3A+0.5%7D%2C%0A++++++++%7B%22name%22%3A+%22p6%22%2C+%22default%22%3A+0.5%7D%2C%0A++++++++%7B%22name%22%3A+%22p7%22%2C+%22default%22%3A+0.5%7D%0A++++%5D%0A%7D%2A%2F%0Avoid+mainImage%28out+vec4+fragColor%2C+in+vec2+fragCoord%29+%7B%0A++++vec2+uv+%3D+fragCoord+%2F+iResolution.xy%3B%0A++++fragColor+%3D+vec4%28vec3%28uv.x+%2A+p0%29%2C+1.0%29%3B%0A%7D%0A
 ```
 
 *The converter declines a shader that VS 2 cannot express. It prints the reason and the next step. It writes nothing.*
