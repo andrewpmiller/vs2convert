@@ -65,7 +65,8 @@ passing `--verify` does not prove the shader reacts to sound**.
 ## `--force`
 
 **What it changes.** It converts past a forceable capability gate instead
-of declining, and warns that the result is very likely broken:
+of declining, and warns that the result is very likely broken. At the
+convert stage the warning reads:
 
 ```text
 note: FORCED past a hard conversion gate: the output is very likely
@@ -125,14 +126,20 @@ metadata comes from the first of these sources that applies, in this
 precedence order:
 
 1. `--meta FILE` on the command line
-2. a `<stem>.stmeta.json` sidecar beside the source, or a lone
-   `*.stmeta.json` in the same folder
-3. an inline `/*{...}*/` block in the source
+2. a sidecar beside the source: `<stem>.stmeta.json`, the full filename
+   with `.stmeta.json` appended, or a lone `*.stmeta.json` in the same
+   folder
+3. the first inline `/*{...}*/` block in the source
 
-That order is a precedence order, not a fallback chain. A sidecar that
-exists but does not parse aborts the run with exit 1 rather than falling
-through to the inline block. A missing or malformed `--meta` file aborts
-the same way. See [shadertoy.md](shadertoy.md) for the metadata forms.
+That order is a precedence order, not a fallback chain. On a
+Shadertoy-style or PlainGLSL source, the sidecar the run selects, if it
+does not parse, aborts the run with exit 1 rather than falling through to
+the inline block. If no sidecar matches, for example
+two unrelated sidecars sit beside the source, none is used and resolution
+reaches the inline block. A missing or malformed `--meta` file aborts the
+same way. Only the first `/*...*/` block counts as inline metadata: if it
+is not metadata JSON, inline metadata is absent and later blocks are not
+tried. See [shadertoy.md](shadertoy.md) for the metadata forms.
 
 Shadertoy-style and PlainGLSL sources consult metadata. ISF and
 GLSLSandbox sources ignore it: `--meta` on one of those is ignored with an
@@ -146,8 +153,8 @@ With no metadata at all, the channel stays `unverified` and is guessed as
 the `imageTex` image. Declaring `audio` is what opts a sound channel out
 of that guess.
 
-**What it costs.** You have to supply correct JSON. A broken file stops
-the run instead of being skipped.
+**What it costs.** You have to supply correct JSON. On a source that
+consults metadata, a broken file stops the run instead of being skipped.
 
 **Reach for it when** a Shadertoy channel needs declaring, sound above all,
 or when the warning below tells you a channel was guessed.
@@ -211,7 +218,7 @@ note: source parameter `react` default 0.25 forced to 1.0: it now also
 
 A decline prints the reason, the next step and `exit N . nothing written`.
 The stage in the decline line decides the code: `suitability/...` exits 3,
-`convert/...` exits 1.
+and `convert/...` and `validate/...` exit 1.
 
 ## Exit codes
 
