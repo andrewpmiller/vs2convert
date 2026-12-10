@@ -74,55 +74,54 @@ Reading from stdin requires an explicit output path.
 
 ## Load it in VS 2
 
-A written file has passed VS 2's structural checks: manifest shape,
-parameter count, and body form. Load it, set the knobs, and look at it
-moving. Conversion preserves the source's default look; knob ranges then
-follow VS 2's fixed 0–1 positions, with real magnitudes recovered inside
-the shader.
+A written file has passed VS 2's structural checks. Those checks cover the
+manifest shape, the parameter count, and the body form. Load it, set the
+knobs, and look at it moving. Conversion preserves the source's default
+look. Knob ranges then follow VS 2's fixed positions from 0 to 1. The
+shader recovers real magnitudes inside its body.
 
 Two kinds of output deserve attention:
 
-- **`UNVERIFIED`** — the file was written, but one part of the mapping is a
-  best guess. The usual case: a Shadertoy channel with no metadata saying
-  what it holds. VS 2 binds that channel to its image input, which is right
+- `UNVERIFIED` means the file was written and one part of the mapping is a
+  best guess. The usual case is a Shadertoy channel with no metadata saying
+  what it holds. VS 2 binds that channel to its image input. That is right
   for a picture and wrong for a buffer or video. Check the result in VS 2
-  before trusting it. Add metadata (next section) to settle it.
-- **A decline** — nothing was written, and the message says why plus what to
-  do next. See [When a conversion stops](#when-a-conversion-stops).
+  before trusting it. Add metadata to settle it.
+- A decline means nothing was written. The message says why and what to do
+  next. See [When a conversion stops](#when-a-conversion-stops).
 
-For scripts and batch runs, `--strict` upgrades `UNVERIFIED` results to
-failures (exit 5, nothing written).
+For scripts and batch runs, `--strict` fails `UNVERIFIED` results with exit
+5 and writes nothing.
 
-Use `--verify` when you want machine evidence before opening VS 2: it
+Use `--verify` when you want machine evidence before opening VS 2. It
 renders the file headlessly and prints luminance mean, spread, alpha, and
-motion. A pass means "compiles and draws something moving." It remains your
-eyes in VS 2 that judge whether it looks right.
+motion. A pass means the shader compiles and draws something moving. Your
+eyes in VS 2 judge whether it looks right.
 
 ## Shaders that read sound
 
 ### Shadertoy sound channels
 
 If your Shadertoy shader reads a sound channel, name that channel in the
-pass metadata — `--meta`, a `.stmeta.json` sidecar beside the source, or an
-inline `/*{...}*/` block at the top of the file — then convert as usual:
+pass metadata. Use `--meta`, a `.stmeta.json` sidecar beside the source, or
+an inline `/*{...}*/` block at the top of the file. Then convert as usual:
 
 ```sh
 vs2convert my-shader.fs --meta pass.json
 ```
 
-The converted shader reads VS 2's spectrum (`fftTex`) and carries a `react`
-knob, full by default, so it reacts as soon as you load it. Turn `react` to
-0 and the sound stops affecting it.
+The converted shader reads VS 2's `fftTex` spectrum sampler and carries a
+`react` knob, full by default, so it reacts as soon as you load it. Turn
+`react` to 0 and the sound stops affecting it.
 
 The spectrum the shader reads is real. The waveform row is a stand-in built
 from the spectrum level, because VS 2 gives the converter no waveform to
-read — check that part by eye in VS 2.
+read. Check that part by eye in VS 2.
 
-Two cases stop with a decline: the source already spends all seven knobs
-(there is room to add `react` only by dropping one of yours), and the sound
-channel is read in a shape the reader cannot express. The message names the
-problem; usually the fix is a source knob to spare, or converting that one
-by hand.
+Two cases stop with a decline. The source already spends all seven knobs,
+so adding `react` means dropping one of yours. The other case is a sound
+channel read in a shape the reader cannot express. The message names the
+problem. The fix is a source knob to spare, or converting that one by hand.
 
 ### All other shaders
 
@@ -132,9 +131,8 @@ Wire the sound response in VS 2's Matrix:
 2. Map a knob to an audio trigger or a spectrum band.
 3. Play the track and tune the mapping live.
 
-Good starting points: motion and scale knobs respond well to bass; colour
-knobs respond well to the highs. The converted knobs are the visual controls
-the Matrix drives.
+Motion and scale knobs respond well to bass. Colour knobs respond well to
+the highs. The converted knobs are the visual controls the Matrix drives.
 
 ## Options
 
@@ -143,8 +141,8 @@ the Matrix drives.
 | `--verify` | Converts, renders headlessly, prints mean / spread / alpha / motion | You want evidence it compiles and moves before opening VS 2 |
 | `--dry-run` | Prints the converted shader; verdict goes to stderr | You want to read or diff the result without writing a file |
 | `--force` | Converts past soft capability gates, with a loud warning | You know the gate is wrong for this source and accept the risk |
-| `--strict` | Fails the run (exit 5, nothing written) when the result is only `UNVERIFIED` | Scripts and batch jobs that should only accept settled conversions |
-| `--meta FILE` | Supplies Shadertoy pass/channel metadata | A Shadertoy channel needs declaring — texture, sound, or otherwise |
+| `--strict` | Fails the run with exit 5 and writes nothing when the result is only `UNVERIFIED` | Scripts and batch jobs that should only accept settled conversions |
+| `--meta FILE` | Supplies Shadertoy pass/channel metadata | A Shadertoy channel needs declaring, texture, sound, or otherwise |
 | `-v`, `--verbose` | Shows every step and the full text of each note | A note was cut short and you need the whole story |
 
 `--force` still stops for hard limits: HLSL/MilkDrop sources, more than one
@@ -175,26 +173,26 @@ in. Grouped by what to do:
   path above.
 - **Too many knobs.** VS 2 offers seven. Shadertoy sources over seven stop;
   remove a parameter or convert by hand. ISF sources keep their first seven
-  as knobs and bake the rest at their defaults — every baked input is listed
+  as knobs and bake the rest at their defaults. Every baked input is listed
   by name in the output.
 - **The output would overwrite the input.** Give the run a different output
   name.
-- **Render verification unavailable.** `--verify` could not run: the
+- **Render verification unavailable.** `--verify` could not run. The
   `render` extra is missing, or the machine has no usable GL context.
-  Install `"vs2convert[render]"` or fix the driver, then retry. This is an
-  environment problem, recorded as exit 2.
+  Install `"vs2convert[render]"` or fix the driver, then retry. The run
+  exits with code 2.
 
 If you think the converter got it wrong, use that issue link. It makes the
 report actionable without extra digging.
 
 ## Worth knowing
 
-- VS 2 binds one image (`imageTex`) plus the spectrum sampler (`fftTex`).
-  One image input converts; two distinct inputs stop.
-- Engine variables (`time`, `resolution`, `imageTex`, …) are supplied by
+- VS 2 binds one image, `imageTex`, plus the spectrum sampler, `fftTex`.
+  One image input converts. Two distinct inputs stop.
+- Engine variables such as `time`, `resolution`, and `imageTex` come from
   VS 2 and cost no knob slot.
 - Format detection looks for common HLSL markers, so an unusual HLSL file
-  can slip through. `--verify` usually catches the result.
+  can slip through. `--verify` catches the result in this case.
 - Converting needs no network and no GPU. Rendering with `--verify` needs
   the render extra and a GL driver.
 
@@ -207,7 +205,7 @@ vs2convert --help
 Bugs and bad conversions: <https://github.com/andrewpmiller/vs2convert/issues>.
 Include the source, the exact command, and the full output.
 
-Contributions are MIT-licensed with a DCO sign-off (`git commit -s`). Start
+Contributions are MIT-licensed with a DCO sign-off, `git commit -s`. Start
 from a checkout:
 
 ```sh
