@@ -1,0 +1,136 @@
+# Install vs2convert
+
+Pick one persistent install and you get a `vs2convert` command on your
+`PATH`. The routes are in the order most people should try them.
+
+## pipx (recommended)
+
+`pipx` puts one isolated command on your `PATH`, with nothing to maintain:
+no virtual environment to create yourself, and no packages landing in your
+system Python. Two steps:
+
+```sh
+pipx install vs2convert
+vs2convert my-shader.fs
+```
+
+pipx needs a recent Python to build that isolated environment.
+`vs2convert` requires Python 3.10 or newer (`requires-python >= 3.10`).
+That floor is the one fact that surprises people: a stock Mac ships
+`/usr/bin/python3` at 3.9.6, below the floor, and a fresh Windows install
+ships no Python at all. So this page offers no "use your system Python"
+route. If the only Python you have is below the floor, skip to the uv
+route below, which brings its own Python and makes the floor stop
+mattering.
+
+If your shell cannot find `vs2convert` after installing, run
+`pipx ensurepath` to put the directory pipx installs commands into on
+your `PATH`, then open a new terminal.
+
+## uv alternative
+
+If you already use uv, it gives you the same permanent command:
+
+```sh
+uv tool install vs2convert
+vs2convert my-shader.fs
+```
+
+uv helps where Python is the problem, because it downloads and manages
+its own Python. The floor above stops mattering. You never install Python
+by hand.
+
+If you do not have uv yet, install it one of these ways:
+
+```sh
+# macOS and Linux
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# Windows, in PowerShell
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+
+# or, if you already have Homebrew
+brew install uv
+```
+
+`uv tool install` puts the `vs2convert` command in the uv tool bin
+directory, usually `~/.local/bin` unless you have configured it
+otherwise. Check yours with `uv tool dir --bin`. If the shell cannot
+find `vs2convert`,
+run `uv tool update-shell` to add that directory to your `PATH`, then
+open a new terminal.
+
+## Run once without installing
+
+```sh
+uvx vs2convert my-shader.fs
+```
+
+This runs the current release in a throwaway environment and leaves
+nothing on your `PATH`. It is the quick one-off route, not an install:
+every run repeats it, so the persistent routes above are the ones to
+keep.
+
+## pip, and the developer venv route
+
+If you already have pip on a Python that meets the floor above, plain pip
+works too:
+
+```sh
+pip install vs2convert
+```
+
+Last, and only for people who want to work on the tool itself, the
+developer route is a virtual environment you create and maintain:
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install vs2convert
+.venv/bin/vs2convert my-shader.fs
+```
+
+On Windows the venv commands live in `.venv\Scripts\` instead of
+`.venv/bin\`.
+
+## Render verification
+
+Converting needs no GPU. Checking a conversion with `--verify` does: it
+needs `moderngl`, NumPy and Pillow, plus a working GL driver on the
+machine. Add the `render` extra to whichever install you chose:
+
+```sh
+pipx install "vs2convert[render]"                       # pipx
+uv tool install "vs2convert[render]"                    # uv
+uvx --from 'vs2convert[render]' vs2convert my-shader.fs --verify
+pip install "vs2convert[render]"                        # pip
+```
+
+One exception: if you already installed the plain `vs2convert` with
+pipx, `pipx install "vs2convert[render]"` leaves that install as it is.
+Reinstall with the extra instead:
+
+```sh
+pipx install --force "vs2convert[render]"
+```
+
+Without the extra, converting still works as usual. Only
+`--verify` stops, exiting with code 2 and reporting
+"render verification unavailable". That means the render stack is
+missing on this machine, not that the shader failed to convert.
+
+## Upgrade and uninstall
+
+One line each, for the two persistent routes:
+
+```sh
+pipx upgrade vs2convert
+pipx uninstall vs2convert
+uv tool upgrade vs2convert
+uv tool uninstall vs2convert
+```
+
+## From a checkout
+
+Contributors install from a clone instead of from a release. This page
+is for users; the checkout steps live in
+[CONTRIBUTING.md](../CONTRIBUTING.md).
