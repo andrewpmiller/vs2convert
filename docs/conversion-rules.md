@@ -1,18 +1,20 @@
 # Conversion rules
 
-This page is the deep one: how a source shader becomes the manifest and the
-body of a converted `.frag`, and why the result looks the way it does. Read it
-before you change the converter, review a conversion, or wonder why a knob is
-missing, a value is written out in full in the body, or a line you never wrote
-is sitting above `main()`.
+This page explains how a source shader becomes the manifest and the body
+of a converted `.frag`. It explains why the result looks the way it does.
+Read it before you change the converter. Read it before you review a
+conversion. Read it when you wonder why a knob is missing. Read it when
+you wonder why a value is written out in full in the body. Read it when
+you wonder why a line you never wrote sits above `main()`.
 
-Two words carry the whole page. A **parameter** is a named field in the
-manifest that the body reads; it is code. A **knob** is what VS 2 draws for
-that parameter; it shows the parameter's position and is UI, not code. A
-**body** is everything after the manifest: the GLSL VS 2 runs. A converted
-file is, top to bottom: the manifest, an optional `UNVERIFIED` line (see
-[The `UNVERIFIED` marker](#the-unverified-marker)), the precision block, the
-sound reader when there is one, and the body.
+This page uses three terms. A **parameter** is a named field in the
+manifest. The body reads the parameter. A parameter is code. A **knob**
+is what VS 2 draws for that parameter. It shows the parameter position.
+It is UI. It is not code. A **body** is everything after the manifest.
+It is the GLSL VS 2 runs. A converted file has this order from top to
+bottom. It has the manifest. It has an optional `UNVERIFIED` line. See
+[The `UNVERIFIED` marker](#the-unverified-marker). It has the precision
+block. It has the sound reader when one exists. The body comes last.
 
 Run transcripts on this page were taken with `VS2_ASCII=1`, so verdicts show
 `[ok]` / `[!]` where a UTF-8 terminal shows the emoji forms.
@@ -40,20 +42,21 @@ on the same source produce files that differ in that one line. Byte-compare
 two runs and strip the `uuid` line first, or every comparison reports a diff
 that means nothing.
 
-Each entry in `parameters` carries exactly two keys: `name` and `default`.
-There is no `min` or `max` in anything the converter emits, whatever the
-source declared — the next section explains where the real range goes instead.
-`default` is rounded to four decimal places. The list holds at most seven
-entries; [What converts](what-converts.md#seven-parameters) covers what counts
-toward that budget and what happens over it.
+Each entry in `parameters` carries exactly two keys: `name` and
+`default`. The converter emits no `min` or `max`. A source declaration
+does not change that rule. The next section explains where the real
+range goes instead. `default` is rounded to four decimal places. The
+list holds at most seven entries. [What
+converts](what-converts.md#seven-parameters) covers what counts toward
+that budget. It covers what happens over the budget.
 
 ## Parameters are knobs
 
-A manifest parameter is code; the VS 2 knob is UI. Every emitted knob position
-is between `0.0` and `1.0`, including the position the knob sits at when the
-shader loads. Real source magnitudes — a zoom range of 1 to 6, say — therefore
-cannot live in the manifest. Where a source range exists, the body recovers
-the magnitude from the knob position.
+A manifest parameter is code. The VS 2 knob is UI. Every emitted knob
+position lies between `0.0` and `1.0`. The load position also lies in
+that range. Real source magnitudes cannot live in the manifest. A zoom
+range of 1 to 6 is one example. Where a source range exists, the body
+recovers the magnitude from the knob position.
 
 An ISF float input is the clean case. The knob position maps the source
 default inside its declared range, and the body wraps every use of the knob in
@@ -64,15 +67,18 @@ knob position = (source default − MIN) / (MAX − MIN)
 body reads    = (MIN + knob * (MAX − MIN))
 ```
 
-So an ISF `Zoom` input with range `[1, 6]` and default `3.0` becomes knob
-position `0.4` — `(3.0 − 1) / (6 − 1)` — and the body keeps
-`(1 + zoom * (6 - 1))`, which is `3.0` at the shipped position. The full run
-is the [worked example](#a-worked-example-end-to-end) at the end of this page.
+An ISF `Zoom` input with range `[1, 6]` and default `3.0` becomes knob
+position `0.4`. The formula is `(3.0 - 1) / (6 - 1)`. The body keeps
+`(1 + zoom * (6 - 1))`. That expression is `3.0` at the shipped position.
+The full run is the [worked example](#a-worked-example-end-to-end) at the
+end of this page.
 
-Shadertoy and PlainGLSL parameter-block entries and GLSLSandbox uniforms
-declare no usable range to invert, so no wrap is emitted: the body reads the
-knob by its manifest name, and the declared default is shipped as the knob
-position, clamped into `0.0–1.0` with a terminal note when it falls outside:
+Shadertoy and PlainGLSL parameter-block entries declare no usable range
+to invert. GLSLSandbox uniforms also declare no usable range. The
+converter emits no wrap for those entries. The body reads the knob by
+its manifest name. The converter ships the declared default as the knob
+position. It clamps the position into `0.0` to `1.0`. It prints a
+terminal note when the position falls outside:
 
 ```text
 note: param 'zoom': default 2.5 clamped to 1.0 (knob range 0..1)
@@ -81,26 +87,27 @@ note: param 'zoom': default 2.5 clamped to 1.0 (knob range 0..1)
 A GLSLSandbox uniform declares no default at all, so each one starts at knob
 position `0.5`, the middle of the range.
 
-One naming exception overrides all of this: a speed-named input is never a
-knob, bipolar or otherwise. A parameter whose snake-cased name contains
-`speed`, `rate`, `frequency` or `freq` is baked into the body instead (see
-[Baking](#baking)). VS 2's own `time` drives the animation; there is no speed
-knob in the output for the converter to set.
+One naming exception overrides all of this. A speed-named input is never
+a knob. That rule applies to bipolar inputs too. A parameter with a
+snake-cased name that contains `speed`, `rate`, `frequency` or `freq`
+is baked into the body instead. See [Baking](#baking). VS 2 `time`
+drives the animation. The converter sets no speed knob in the output.
 
 ## Naming
 
-Manifest names are snake_case, lowercase, at most seven of them. The
-conversion is mechanical: non-alphanumeric characters become `_`, a camelCase
-boundary gains an underscore, everything lowercases, and runs of underscores
-collapse — `Zoom` becomes `zoom`, `colorIntensity` becomes
-`color_intensity`. If two source names land on the same snake_case name, or on
+Manifest names are snake_case and lowercase. The tool emits at most seven
+names. The conversion is mechanical. Non-alphanumeric characters become
+`_`. A camelCase boundary gains a `_`. The tool lowercases all remaining
+letters. It collapses repeated `_` characters to one. `Zoom` becomes
+`zoom`. `colorIntensity` becomes `color_intensity`. If two source names land on the same snake_case name, or on
 an engine variable's name (next section), `_amt` is appended until the name is
 unique, and the body's references are renamed to match.
 
-Where the source's mouse becomes knobs, those knobs take the plain names `x`
-and `y` — see [Pan and aspect](#pan-and-aspect). That is the one renaming done
-for clarity; the remaining name changes are mechanical: the snake_case
-transform, `_amt` suffixes on collisions, and the `src` prefix below.
+Where the source mouse becomes knobs, those knobs take the plain names
+`x` and `y`. See [Pan and aspect](#pan-and-aspect). That renaming is the
+only renaming done for clarity. The remaining name changes are
+mechanical. They are the snake_case transform, `_amt` suffixes on
+collisions, and the `src` prefix below.
 
 A local variable that shadows an engine variable is renamed in place, scoped
 to the block that declares it: `color` becomes `srcColor`, `time` becomes
@@ -116,18 +123,20 @@ comes out as
 vec3 srcColor = vec3(uv.x);
 ```
 
-and the engine `color` tint is still reachable where the source meant it. A
-declaration at global scope is a different matter: that is the
-`engine-var-redeclaration` gate in [What converts](what-converts.md), not a
-rename.
+The engine `color` tint stays reachable where the source meant the
+engine value. A global declaration is a different case. The tool declines
+it with the `engine-var-redeclaration` gate in [What
+converts](what-converts.md). The tool does not rename a global
+declaration.
 
 ## Dead parameters
 
-A parameter the body never reads is dropped, with a warning. A knob that
-changes nothing is worse than a missing one: VS 2 would draw a knob that
-changes nothing, and the reader would reasonably trust it. "Reads" means the name
-appears as an identifier in the code — a mention in a comment does not count,
-and neither does a member access such as `uv.x` for a knob named `x`.
+The tool drops a parameter the body never reads. It prints a warning. A
+knob that changes nothing is worse than a missing knob. VS 2 would draw
+a knob that changes nothing. The reader would reasonably trust that
+knob. "Reads" means the name appears as an identifier in the code. A
+mention in a comment does not count. A member access such as `uv.x` does
+not count for a knob named `x`.
 
 The reader sees the warning **on the terminal**, as a `note:` line under the
 verdict, and the file does not repeat it. The source declares two parameters
@@ -155,19 +164,19 @@ $ vs2convert dead.shadertoy
         knob)
 ```
 
-The written `dead.frag` contains no `ghost` anywhere: the manifest lists only
-`used`, and the body reads only `used`. On the ISF path the same check runs
-again after the output rewrite below, because a rewrite can consume a knob's
-only use — the warning then names the source parameter the same way. Close the
-terminal and the drop is not recorded in the file; the knob simply is not
-there.
+The written `dead.frag` contains no `ghost` anywhere. The manifest lists
+only `used`. The body reads only `used`. On the ISF path, the tool runs
+the same check again after the output rewrite below. A rewrite can
+consume the only use of a knob. The warning then names the source
+parameter in the same way. Close the terminal. The file does not record
+the drop. The knob is not there.
 
 ## Baking
 
 Some source inputs are fixed at one value in the body instead of becoming
-knobs. That is **baking**: the value is substituted as a literal everywhere the
-source read the input, and no parameter is emitted. Three kinds of input are
-baked:
+knobs. That process is **baking**. The tool substitutes the value as a
+literal everywhere the source read the input. It emits no parameter for
+that input. Three kinds of input are baked:
 
 - **ISF inputs beyond the seven-knob budget.** Eligible float inputs become
   knobs up to seven; each surplus one is baked at its source default. The
@@ -179,33 +188,36 @@ baked:
   ```
 
 - **Non-float ISF inputs.** A colour, point, bool, long or string input has no
-  knob form, so it is baked as a GLSL literal of its default — a colour default
-  becomes a `vec4(...)`, a `long` becomes its index in its `VALUES` list:
+  knob form. The tool bakes it as a GLSL literal of its default. A colour
+  default becomes a `vec4(...)`. A `long` input becomes its index in its
+  `VALUES` list:
 
   ```text
   note: input 'tint' (type color) baked to vec4(1.0, 0.5, 0.25, 1.0)
   ```
 
-- **Speed-named floats**, as above: any parameter whose snake-cased name
-  contains `speed`, `rate`, `frequency` or `freq`, on any source format. The
-  source default is baked **verbatim**, not clamped to knob range — a
-  `frequency` default of `2.0` is written into the body as `2.0`:
+- **Speed-named floats** work as above. Any parameter on any source format
+  counts. Its snake-cased name must contain `speed`, `rate`, `frequency`
+  or `freq`. The source default is baked **verbatim**. The tool does not
+  clamp it to knob range. A `frequency` default of `2.0` is written into
+  the body as `2.0`:
 
   ```text
   note: baked: speed -> 0.5 (speed baked per rule 4)
   ```
 
-The order matters on the ISF path: image, non-float and speed-named inputs are
-settled before the budget is applied, so the seven knobs are the first seven
-eligible inputs, not simply the first seven inputs in the file.
+The order matters on the ISF path. The tool settles image, non-float and
+speed-named inputs before it applies the budget. The seven knobs are the
+first seven eligible inputs. They are not simply the first seven inputs
+in the file.
 
-Baked inputs are named **on the terminal** — in the `note:` lines above — and
-the file does not list them. Open the `.frag` and you find only the substituted
-literals; there is no baked-input list to read back. Baked and dropped notices
-are terminal-only. Two other disclosures do live in the file — the
-`UNVERIFIED` marker for an unchecked assumption, and the audio reader's
-comments for the waveform stand-in — but neither lists a baked or dropped
-input ([below](#the-unverified-marker)).
+Baked inputs are named **on the terminal**. The `note:` lines above name
+them. The file does not list them. Open the `.frag`. You find only the
+substituted literals. There is no baked-input list to read back. Baked
+and dropped notices stay on the terminal. Two other disclosures live in
+the file. One is the `UNVERIFIED` marker for an unchecked assumption.
+The other is the audio reader comments for the waveform stand-in.
+Neither lists a baked or dropped input. See [below](#the-unverified-marker).
 
 ## Pan and aspect
 
@@ -214,24 +226,26 @@ only when the source asks for a mouse position: an ISF `MOUSE`, a GLSLSandbox
 `mouse` uniform, or Shadertoy's `iMouse`. How many pan knobs appear depends on
 the format:
 
-- **ISF:** the pair is added at position `0.5` only when two budget slots are
-  free and `x`/`y` are unused; otherwise the mouse is fixed at the centre and
-  the terminal says so (`MOUSE -> static centre`). The substitution is
-  `vec2(x, y)`, or `vec4(x, y, 0.0, 0.0)` when the source declares
-  `uniform vec4 MOUSE`.
-- **Shadertoy:** each `iMouse` axis the body actually reads becomes a knob at
-  `0.5` — a body reading only `iMouse.x` gains only `x`. Axes are emitted in
-  pixel units (`x * resolution.x`), so the source's own `/ iResolution`
+- **ISF.** The tool adds the pair at position `0.5` only when two budget
+  slots are free and `x` and `y` are unused. Otherwise the tool fixes the
+  mouse at the centre. The terminal says so (`MOUSE -> static centre`).
+  The substitution is `vec2(x, y)`. It is `vec4(x, y, 0.0, 0.0)` when the
+  source declares `uniform vec4 MOUSE`.
+- **Shadertoy.** Each `iMouse` axis the body actually reads becomes a knob
+  at `0.5`. A body reading only `iMouse.x` gains only `x`. Axes are
+  emitted in pixel units (`x * resolution.x`). The source `/ iResolution`
   arithmetic still normalises them.
-- **GLSLSandbox:** both `x` and `y` are appended after the uniform knobs, at
-  `0.5`, and `mouse` is substituted as `vec2(x, y)`. **Known defect:** with
-  seven uniform knobs already spent, the manifest is truncated to seven and
-  omits `x`/`y`, while the body still reads `vec2(x, y)` — the run reports
-  `7 params · validated` for a body naming two undeclared identifiers. Do not
-  rely on pan surviving a full GLSLSandbox budget.
+- **GLSLSandbox.** The tool appends both `x` and `y` after the uniform
+  knobs at `0.5`. It substitutes `mouse` as `vec2(x, y)`. **Known defect.**
+  Seven uniform knobs can already spend the budget. The manifest is then
+  truncated to seven entries. It omits `x` and `y`. The body still reads
+  `vec2(x, y)`. The run reports `7 params · validated`. The body names two
+  undeclared identifiers. Do not rely on pan surviving a full GLSLSandbox
+  budget.
 
-**Aspect** keeps shapes round on a non-square canvas. The factor is always
-`resolution.y / resolution.x` — `div` — applied to the y axis. On the ISF path,
+**Aspect** keeps shapes round on a non-square canvas. The factor is
+always `resolution.y / resolution.x`. The converter calls the factor
+`div`. It applies the factor to the y axis. On the ISF path,
 when a source's centred uv reduces to `(texCoord * K - 1.0)` or
 `(texCoord - K)`, the converter appends `* vec2(1.0, div)` and puts
 `float div = resolution.y / resolution.x;` at the top of `main()`. On the
@@ -244,18 +258,18 @@ vec2 uv = vec2(texCoord.x, texCoord.y * resolution.y / resolution.x);
 uv = uv + vec2(x, y);
 ```
 
-Note what is *not* in the output: there is no blanket
-`uv -= vec2(x, y * div)` line. Pan knobs replace the mouse expression where it
-stood in the source, and the aspect factor scales the centred uv separately.
-The two meet only when the source itself combined them.
+Note what is *not* in the output. There is no blanket
+`uv -= vec2(x, y * div)` line. Pan knobs replace the mouse expression
+where it stood in the source. The aspect factor scales the centred uv
+separately. The two meet only when the source itself combined them.
 
 ## Transparency
 
 The final output assignment is rewritten into one of two patterns, and picking
 the wrong one is invisible to every structural check the converter runs.
 
-A **procedural** shader — one that never samples the image — uses
-`coloredPixels`: alpha is how bright the pixel is.
+A **procedural** shader never samples the image. It uses
+`coloredPixels`. Alpha is how bright the pixel is.
 
 ```glsl
 {
@@ -265,8 +279,8 @@ A **procedural** shader — one that never samples the image — uses
 }
 ```
 
-An **image-input** shader — one that samples `imageTex` after conversion —
-uses the image's own alpha instead:
+An **image-input** shader samples `imageTex` after conversion. It uses
+the image alpha instead:
 
 ```glsl
 {
@@ -275,44 +289,48 @@ uses the image's own alpha instead:
 }
 ```
 
-Swap them and the shader still validates, but it is wrong on screen. The
-procedural pattern on an image shader makes alpha follow the image's
-brightness, so it renders as a solid rectangle wherever the image is bright
-and ignores the image's own transparency — the black rectangle where the alpha
-should be. The converter therefore decides from whether the converted body
-actually samples `imageTex`, not from the source format. The image pattern
-adds no bounds mask of its own: alpha is the source's alpha term times the
-engine `alpha`, nothing else. Only the final `fragColor` assignment is
-rewritten; a source that writes output on several branches keeps its raw
-assignments on the others.
+Swap them and the shader still validates. It is wrong on screen. The
+procedural pattern on an image shader makes alpha follow the image
+brightness. It renders as a solid rectangle wherever the image is bright.
+It ignores the image transparency. That produces the black rectangle
+where alpha should be. The converter decides the pattern from whether
+the converted body actually samples `imageTex`. It does not decide from
+the source format. The image pattern adds no bounds mask of its own.
+Alpha is the source alpha term times the engine `alpha`. Nothing else
+enters alpha. The converter rewrites only the final `fragColor`
+assignment. A source that writes output on several branches keeps its
+raw assignments on the other branches.
 
 ## The entry point
 
-Shadertoy and PlainGLSL sources enter through `mainImage()`; GLSLSandbox and
-ISF sources through `main()`. Both are normalised to a single shape:
+Shadertoy and PlainGLSL sources enter through `mainImage()`. GLSLSandbox
+and ISF sources enter through `main()`. The converter normalises both to
+a single shape:
 
-- A `mainImage(out vec4 <out>, in vec2 <in>)` signature is **inlined**:
-  the signature becomes `void main(void)`, the out parameter's uses become
-  `fragColor`, and the in parameter's uses become `texCoord` — already a
-  normalised 0–1 uv in VS 2, unlike Shadertoy's pixel-space `fragCoord`.
-  There is no global `gl_FragColor` rename on this path: the transparency
-  rewrite accepts a final `gl_FragColor = vec4(...)` assignment, and a
-  non-final `gl_FragColor` left in the body declines at structural
-  validation. The transparency rewrite above then runs inside `main()`, so
-  `coloredPixels` (or the image-alpha form) follows the wrapped body.
-- A GLSLSandbox or ISF `void main()` — or a PlainGLSL body that already has
-  one — is already the entry point and is kept as written; the same output
-  rewrite runs inside it, and `gl_FragColor` is renamed to `fragColor`
+- A `mainImage(out vec4 <out>, in vec2 <in>)` signature is **inlined**.
+  The signature becomes `void main(void)`. The out parameter uses become
+  `fragColor`. The in parameter uses become `texCoord`. `texCoord` is
+  already a normalised 0 to 1 uv in VS 2. Shadertoy `fragCoord` uses
+  pixel space. The converter does not rename global `gl_FragColor` on
+  this path. The transparency rewrite accepts a final
+  `gl_FragColor = vec4(...)` assignment. A non-final `gl_FragColor`
+  left in the body declines at structural validation. The transparency
+  rewrite then runs inside `main()`. `coloredPixels` follows the wrapped
+  body. The image-alpha form also follows the wrapped body.
+- A GLSLSandbox or ISF `void main()` is already the entry point. The
+  converter keeps it as written. The same rule applies to a PlainGLSL
+  body that already has `void main()`. The same output rewrite runs
+  inside it. The converter renames `gl_FragColor` to `fragColor`
   throughout these bodies.
 
-No entry point at all declines with `missing-entry-point` — see
-[What converts](what-converts.md).
+No entry point at all declines with `missing-entry-point`. See [What
+converts](what-converts.md).
 
-**Known defect:** the entry-point search runs on the body with comments
-intact — only the `--force` fallback strips comments before checking. A
-commented-out `mainImage(...)` therefore satisfies the search, and the run
-writes a file reported as validated that contains no real entry point. The
-source's only entry point is the comment on its first line:
+**Known defect.** The entry-point search runs on the body with comments
+intact. Only the `--force` fallback strips comments before checking. A
+commented-out `mainImage(...)` therefore satisfies the search. The run
+writes a file reported as validated. The file contains no real entry
+point. The source's only entry point is the comment on its first line:
 
 ```glsl
 // void mainImage(out vec4 fragColor, in vec2 fragCoord) { fragColor = vec4(1.0); }
@@ -330,8 +348,8 @@ $ vs2convert commented.shadertoy
     vec3 vs2Final = (1.0).rgb;
 ```
 
-That is a bug to fix, not a behaviour to rely on: detection does not ignore
-comments here, whatever it does everywhere else.
+That is a bug to fix. It is not behaviour to rely on. Detection does not
+ignore comments here. It does ignore comments everywhere else.
 
 ## Engine variables
 
@@ -343,19 +361,20 @@ uniform declarations for them (the engine and the manifest supply them):
 |---|---|
 | `resolution` | output size |
 | `time` | seconds |
-| `texCoord` | the 0–1 uv |
+| `texCoord` | the 0 to 1 uv |
 | `color` | the layer tint |
 | `alpha` | the layer alpha |
 | `imageTex` | the image bound to the layer |
 | `imageResolution` | the bound image's size |
 | `fftTex` | the audio spectrum sampler |
 
-`fftTex` belongs on this list for the same reason `imageTex` does: it is an
-engine binding, not a parameter. A shader that declares a sound channel reads
-it (below) and spends no knob slot doing so — the `react` knob that scales the
-read is a separate, ordinary parameter. A global redeclaration of any of these
-names is a suitability decline; a local shadowing declaration is renamed
-([Naming](#naming)).
+`fftTex` belongs on this list for the same reason `imageTex` does. It is
+an engine binding. It is not a parameter. A shader that declares a sound
+channel reads it below. It spends no knob slot for that read. The
+`react` knob scales the read. That knob is a separate ordinary
+parameter. A global redeclaration of any listed name is a suitability
+decline. The tool renames a local shadowing declaration. See
+[Naming](#naming).
 
 ## Converting a sound channel
 
@@ -371,17 +390,19 @@ block, then `main()`. GLSL needs the functions declared before the body calls
 them, and the precision statement before any `const float`, so the reader is
 inserted after the `#ifdef GL_ES` block and before `main()`.
 
-`hzToX` is the FFT axis the reader ships: three constants — `FFT_MIN_HZ`,
-`FFT_MAX_HZ` and `FFT_LOG` — plus a function that clamps a frequency and mixes
-its linear and log positions (`mix(lin, lg, FFT_LOG)`). The comments above the
-constants in the file state the build and sample rate they came from (VS 2
-2.4.0, 48 kHz), that the axis top should track the host rate's Nyquist, and
-that you should recalibrate on another build. `stAudioLevel` then samples
-`fftTex` at `vec2(hzToX(x * 22050.0), 0.0)`, scaled by `react` and clamped to
-`0.0–1.0`. That level is the spectrum row (`y < 0.5` in `stAudioTex`). The
-waveform row (`y >= 0.5`) is the labelled stand-in
-`0.5 + 0.5 * lvl * sin(uv.x * 300.0 + time * 12.0)`, because VS 2 supplies no
-waveform — the comments above the reader say so in the file.
+`hzToX` is the FFT axis the reader ships. It has three constants. The
+constants are `FFT_MIN_HZ`, `FFT_MAX_HZ` and `FFT_LOG`. It has a function
+that clamps a frequency. The function mixes linear and log positions
+with `mix(lin, lg, FFT_LOG)`. The comments above the constants in the
+file state the build and sample rate. The build is VS 2 2.4.0 at 48 kHz.
+The comments state that the axis top should track the host rate Nyquist.
+They state that you should recalibrate on another build. `stAudioLevel`
+samples `fftTex` at `vec2(hzToX(x * 22050.0), 0.0)`. It scales the sample
+by `react`. It clamps the result to `0.0` to `1.0`. That level is the
+spectrum row. `y < 0.5` selects the spectrum row in `stAudioTex`. The
+waveform row uses `y >= 0.5`. The tool labels the stand-in formula
+`0.5 + 0.5 * lvl * sin(uv.x * 300.0 + time * 12.0)`. VS 2 supplies no
+waveform. The comments above the reader say so in the file.
 
 ### Supported sample rewrites
 
@@ -390,8 +411,8 @@ Only direct samples on the declared channel rewrite:
 | Source shape | Emitted form |
 |---|---|
 | `texture(iChannelN, uv)` | `stAudioTex(uv)` |
-| `texture(iChannelN, uv, bias)` | `stAudioTex(uv)` — bias dropped |
-| `textureLod(iChannelN, uv, lod)` | `stAudioTex(uv)` — lod dropped |
+| `texture(iChannelN, uv, bias)` | `stAudioTex(uv)`, bias dropped |
+| `textureLod(iChannelN, uv, lod)` | `stAudioTex(uv)`, lod dropped |
 | `texelFetch(iChannelN, xy, lod)` | `stAudioTex(vec2((float(xy.x) + 0.5) / 512.0, xy.y == 0 ? 0.25 : 0.75))` |
 
 A bias or lod argument has no meaning for a synthesised spectrum row, so both
@@ -401,28 +422,31 @@ are dropped rather than carried. `texelFetch` maps onto the same texture:
 
 ### Anything else declines
 
-If an `iChannelN` identifier survives the rewrite — the channel passed to a
-helper function, a `textureGrad(...)` call, any shape not in the table — the
-conversion declines with `shadertoy-audio-sample-shape`, exit 1, rather than
-letting the image rename sample the wrong texture. `--force` does not override
-it. Rewrite the reads into a supported shape, or convert by hand.
+An `iChannelN` identifier can survive the rewrite. The channel can pass
+to a helper function. The body can call `textureGrad(...)`. The body can
+use any shape outside the table. The conversion then declines with
+`shadertoy-audio-sample-shape` at exit 1. The tool does not let the image
+rename sample the wrong texture. `--force` does not override the
+decline. Rewrite the reads into a supported shape. Convert by hand if
+the rewrite cannot express the shape.
 
 ### The `react` knob
 
 The reader scales every level by `react`, so the manifest must carry that
 knob, at default `1.0` with no `min`/`max`, like every other parameter:
 
-- **No source `react`, a slot free:** the knob is added. One conversion of a
-  sound-reading body with no other parameters reports `1 param` — just
-  `react`.
-- **No source `react`, all seven slots spent:** the conversion declines with
-  `convert/too-many-parameters`, exit 1, rather than dropping one of the
-  source's knobs or the reader. `--force` does not override it either. Free a
-  slot and reconvert.
-- **The source declares `react` and the body reads it:** that knob is kept,
-  but its default is **forced to `1.0`** so the sound read starts full. The terminal
-  warning states the deviation with all three values — source default, shipped
-  default, and the resulting level of the read:
+- **No source `react` and a free slot.** The tool adds the knob. One
+  conversion of a sound-reading body with no other parameters reports
+  `1 param`. That parameter is just `react`.
+- **No source `react` and all seven slots spent.** The conversion declines
+  with `convert/too-many-parameters` at exit 1. The tool does not drop a
+  source knob. It does not drop the reader either. `--force` does not
+  override the decline. Free a slot. Reconvert.
+- **The source declares `react` and the body reads it.** The tool keeps
+  that knob. It forces the default to `1.0`. The sound read starts full.
+  The terminal warning states the deviation. It states all three values.
+  The values are the source default, the shipped default, and the
+  resulting level of the read:
 
   ```text
   note: source parameter `react` default 0.25 forced to 1.0: it now also
@@ -430,10 +454,10 @@ knob, at default `1.0` with no `min`/`max`, like every other parameter:
         shipped 1.0; read gain 1.0 instead of 0.25)
   ```
 
-  If the body never reads its declared `react`, the knob is first dropped as
-  dead (see [Dead parameters](#dead-parameters)), and the reader then adds a
-  fresh `react` at `1.0` — with no deviation warning, because the dropped
-  knob was never scaling anything.
+  If the body never reads its declared `react`, the tool first drops the
+  knob as dead. See [Dead parameters](#dead-parameters). The reader then
+  adds a fresh `react` at `1.0`. The tool prints no deviation warning.
+  The dropped knob never scaled anything.
 
 ### Notes versus the marker
 
@@ -446,14 +470,15 @@ note: iChannel0 is audio: converted against VS-2's fixed audio sampler
       approximation (VS 2 supplies none).
 ```
 
-The same statement sits in the emitted reader's comments in the file. But **no
-`UNVERIFIED` marker is added** for the waveform stand-in, on either surface:
-the notes and the comments are the disclosure, and they are not a marker.
+The same statement sits in the emitted reader comments in the file. The
+tool adds **no `UNVERIFIED` marker** for the waveform stand-in. It adds a
+marker on neither the terminal nor the file. The notes and the comments
+are the disclosure. They are not a marker.
 
-Contrast the undeclared case: the same body with no metadata converts as an
-unverified image — the channel is mapped to `imageTex`, `fftTex` never appears,
-and the file carries an `UNVERIFIED` marker (next section). Which surface
-carries which signal:
+Contrast the undeclared case. The same body with no metadata converts as
+an unverified image. The tool maps the channel to `imageTex`. `fftTex`
+never appears. The file carries an `UNVERIFIED` marker. See the next
+section. The outputs carry these signals:
 
 | Case | Terminal | File |
 |---|---|---|
@@ -523,11 +548,11 @@ void main(void){
 
 ## The `UNVERIFIED` marker
 
-When a conversion rests on an assumption the tool could not check — the usual
-case is a single Shadertoy channel with no metadata saying what it holds — the
-doubt is written into the file, because the terminal is closed by the time
-anyone opens the `.frag` in VS 2. It is a single comment line after the
-manifest:
+When a conversion rests on an assumption the tool could not check, the
+tool writes the doubt into the file. The usual case is a single Shadertoy
+channel. No metadata states what the channel holds. The terminal closes
+before anyone opens the `.frag` in VS 2. The marker is a single comment
+line after the manifest:
 
 ```text
 // UNVERIFIED: iChannel0 is a Shadertoy binding slot, not a guaranteed image - it may be a feedback buffer,...
@@ -536,7 +561,7 @@ manifest:
 The marker body is the first sentence of the warning, capped at 100
 characters and cut on a word boundary, with `...` where it was cut. That cap
 is the only shortening the file gets. The default terminal shows a short
-version — a headline and two lines of consequence:
+version. It has a headline. It has two lines of consequence:
 
 ```text
 [!] unverified: iChannel assumed to be a plain image
@@ -546,16 +571,17 @@ version — a headline and two lines of consequence:
     as audio reads VS 2's fftTex.
 ```
 
-`-v` adds the full paragraph on stderr; it does not gate the other notes,
-which print in full either way (see [Reading the output](cli.md#reading-the-output)). Under
-`--strict` the run exits 5 before writing anything, so a strict run never
-produces this marker at all.
+`-v` adds the full paragraph on stderr. It does not gate the other
+notes. The other notes print in full either way. See [Reading the
+output](cli.md#reading-the-output). Under `--strict`, the run exits 5
+before writing anything. A strict run never produces this marker.
 
-This marker is the only *marker* the file carries: a one-line record, in the
-file itself, that an assumption went unchecked. Baked and dropped notices stay
-on the terminal, and the declared-audio waveform disclosure is terminal notes
-plus reader comments — neither is written as an `UNVERIFIED` marker, for the
-reasons in the [sound-channel section](#converting-a-sound-channel) above.
+This marker is the only *marker* the file carries. It is a one-line
+record in the file itself. It states that an assumption went unchecked.
+Baked and dropped notices stay on the terminal. The declared-audio
+waveform disclosure uses terminal notes plus reader comments. Neither
+disclosure is written as an `UNVERIFIED` marker. The [sound-channel
+section](#converting-a-sound-channel) explains the reasons.
 
 ## A worked example, end to end
 
@@ -580,7 +606,8 @@ $ vs2convert zoom.fs
     ISF · 1 param · validated
 ```
 
-The manifest it writes (`uuid` shown from this run; yours will differ):
+This run wrote the following manifest. This run shows its `uuid`. Your
+run will differ:
 
 ```json
 /*
@@ -620,7 +647,7 @@ void main() {
 }
 ```
 
-At the shipped position `0.4` the wrap evaluates to `3.0`, the source default,
-so the first frame matches the source; turning the knob sweeps `1` to `6`
-through the same expression. That is the whole bargain of this page: the
-manifest stays inside `0.0–1.0`, and the body keeps the real numbers.
+At the shipped position `0.4`, the wrap evaluates to `3.0`. That value is
+the source default. The first frame matches the source. Turning the knob
+sweeps `1` to `6` through the same expression. The manifest stays inside
+`0.0` to `1.0`. The body keeps the real numbers.

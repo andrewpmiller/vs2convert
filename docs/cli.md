@@ -22,10 +22,10 @@ mandatory:
 cat my-shader.glsl | vs2convert - out.frag
 ```
 
-There is no input filename to take the output name from, so the run stops
-with exit 2 and writes nothing if you leave it out. That is true even with
-`--dry-run`: the output path is required before anything else happens,
-although a dry run still writes nothing to it.
+There is no input filename to take the output name from. The run stops
+with exit 2 and writes nothing if you leave it out. That rule applies
+even with `--dry-run`. The output path is required before anything else
+happens. A dry run still writes nothing to it.
 
 ## `--dry-run`
 
@@ -57,10 +57,10 @@ stack, not a shader failure.
 draws before opening VS 2. Your eyes in VS 2 still judge whether it looks
 right.
 
-For a shader with a declared sound channel, the harness binds a synthetic
-`fftTex` so the file compiles and draws. But the command-line tool does
-not run the quiet-versus-loud comparison (`run_audio_reaction`), so **a
-passing `--verify` does not prove the shader reacts to sound**.
+For a shader with a declared sound channel, the render pipeline binds a
+synthetic `fftTex`. The file compiles and draws. The command-line tool
+does not run the quiet-versus-loud comparison (`run_audio_reaction`).
+**A passing `--verify` does not prove the shader reacts to sound.**
 
 ## `--force`
 
@@ -76,9 +76,9 @@ note: FORCED past a hard conversion gate: the output is very likely
 
 **What it costs.** The output is a starting point, not a working shader.
 Some forced conversions come out as a minimal fallback body. A forced
-conversion still has to pass VS 2's structural validation: `--force` does
-not override the validator, so a forced result that fails validation still
-declines.
+conversion still has to pass VS 2's structural validation. `--force`
+does not override the validator. A forced result that fails validation
+still declines.
 
 **Reach for it when** you know the gate is wrong for this source and accept
 the risk, or you want that starting point for a manual conversion.
@@ -95,7 +95,8 @@ the risk, or you want that starting point for a manual conversion.
 - an ISF source with two or more image inputs (`isf-multiple-image-inputs`)
 - the seven-parameter budget (`too-many-parameters`, at either stage; see
   [Exit codes](#exit-codes))
-- no entry point: no `mainImage()` or `main()` (`missing-entry-point`)
+- no entry point. The source has no `mainImage()` or `main()`
+  (`missing-entry-point`)
 
 In particular, `--force` overrides neither audio decline. It does not get
 past an unsupported audio sample shape, and it does not get past a declared
@@ -137,18 +138,19 @@ does not parse, aborts the run with exit 1 rather than falling through to
 the inline block. If no sidecar matches, for example
 two unrelated sidecars sit beside the source, none is used and resolution
 reaches the inline block. A missing or malformed `--meta` file aborts the
-same way. Only the first `/*...*/` block counts as inline metadata: if it
-is not metadata JSON, inline metadata is absent and later blocks are not
+same way. Only the first `/*...*/` block counts as inline metadata. If
+it is not metadata JSON, inline metadata is absent. Later blocks are not
 tried. See [shadertoy.md](shadertoy.md) for the metadata forms.
 
 Shadertoy-style and PlainGLSL sources consult metadata. ISF and
-GLSLSandbox sources ignore it: `--meta` on one of those is ignored with an
-`ignoring --meta:` note, and a sidecar beside one is ignored silently.
+GLSLSandbox sources ignore it. `--meta` on one of those is ignored with
+an `ignoring --meta:` note. A sidecar beside one is ignored silently.
 
-A channel can be declared `audio` in the metadata. That gives the channel
-the `audio` status, distinct from `confirmed` and from `unverified`: the
-generator converts that channel against VS 2's `fftTex` sound sampler and
-adds a `react` knob, and the run reports it with terminal `audio:` notes.
+A channel can be declared `audio` in the metadata. That declaration
+gives the channel the `audio` status. `audio` differs from `confirmed`
+and from `unverified`. The generator converts that channel against VS
+2's `fftTex` sound sampler. It adds a `react` knob. The run reports it
+with terminal `audio:` notes.
 With no metadata at all, the channel stays `unverified` and is guessed as
 the `imageTex` image. Declaring `audio` is what opts a sound channel out
 of that guess.
@@ -182,11 +184,11 @@ A good run looks like this:
   note: baked: speed -> 0.5 (speed baked per rule 4)
 ```
 
-The `✅` line means the shader converted and passed validation, and names
-the file that was written. With `--verify` the same line carries the
-render measurements instead of stopping at `validated`.
+The success line means the shader converted and passed validation. It
+names the file that was written. With `--verify` the same line carries
+the render measurements. It does not stop at `validated`.
 
-A `⚠️` block means the file was written but one part of the mapping is a
+A warning block means the file was written. One part of the mapping is a
 best guess. The usual case is a single Shadertoy channel with no metadata
 saying what it holds, assumed to be a plain image. The written file
 carries an `// UNVERIFIED:` line saying so. Check the result against the
@@ -217,8 +219,8 @@ note: source parameter `react` default 0.25 forced to 1.0: it now also
 ```
 
 A decline prints the reason, the next step and `exit N . nothing written`.
-The stage in the decline line decides the code: `suitability/...` exits 3,
-and `convert/...` and `validate/...` exit 1.
+The stage in the decline line decides the code. `suitability/...` exits 3.
+`convert/...` and `validate/...` exit 1.
 
 ## Exit codes
 
@@ -227,7 +229,7 @@ and `convert/...` and `validate/...` exit 1.
 | 0 | Converted and validated. With `--verify`, also rendered. | `vs2convert seven.shadertoy` |
 | 1 | Declined at the convert or validate stage, or the input or metadata could not be read, or a render check failed. Nothing written. | `vs2convert --meta buf.json buf.shadertoy` (channel declared a buffer) |
 | 2 | Render verification unavailable, or bad command-line usage. Nothing written on the unavailable path. | `vs2convert --verify ok.fs` without the render extra; also `vs2convert --bogus ok.fs` and `vs2convert -` with no output path |
-| 3 | Suitability decline: the source is not suitable for conversion at the first stage. Nothing written. | `vs2convert multi.shadertoy` (two distinct channels) |
+| 3 | Suitability decline. The source is not suitable for conversion at the first stage. Nothing written. | `vs2convert multi.shadertoy` (two distinct channels) |
 | 4 | The output could not be written, for example an output path that is the input file, or a folder that does not exist. Nothing written. | `vs2convert ok.fs ok.fs` |
 | 5 | `--strict`, and the conversion was unverified. Writes nothing. | `vs2convert --strict ch.shadertoy` |
 
@@ -244,8 +246,8 @@ seven-parameter budget is the case to watch:
   `vs2convert --meta pass.json noslot.shadertoy`.
 
 Never take one exit code for `too-many-parameters` without its stage. The
-channel cases split the same way: two distinct `iChannel`s are a
-suitability decline at exit 3, while one channel declared unrepresentable
-in the metadata is raised at the convert stage at exit 1, and so are the
-two audio declines, the unsupported sample shape and the missing `react`
-slot.
+channel cases split the same way. Two distinct `iChannel`s are a
+suitability decline at exit 3. One channel declared unrepresentable in
+the metadata is raised at the convert stage at exit 1. The two audio
+declines also exit 1. They cover the unsupported sample shape and the
+missing `react` slot.

@@ -1,9 +1,9 @@
 # Shadertoy sources
 
-A Shadertoy `.txt` paste is the **body only**. Everything that makes the
-Shadertoy shader what it is — how many passes there are, which one writes the
-screen, and what each `iChannel` is bound to — lives on the Shadertoy page,
-not in the file.
+A Shadertoy `.txt` paste contains the **body only**. The file does not
+state how many passes the shader has. It does not state which pass
+writes the screen. It does not state the binding for each `iChannel`.
+That information lives on the Shadertoy page.
 
 `vs2convert` therefore converts the body, and tells you when the result rests
 on a guess. You can remove the guess by supplying the channel data.
@@ -20,8 +20,9 @@ either `<stem>.stmeta.json` (`my-shader.stmeta.json` beside
 `my-shader.shadertoy`) or `<full-filename>.stmeta.json`
 (`my-shader.shadertoy.stmeta.json`); if both exist, the stem name is tried
 first. As a fallback, if the directory contains
-exactly one `*.stmeta.json`, that file is used — handy when you keep the body
-and its metadata under different names. If two or more sidecars are present and
+exactly one `*.stmeta.json`, the tool uses that file. This helps when
+you keep the body and its metadata under different names. If two or
+more sidecars are present and
 none matches either name, none is used, and resolution falls through to the
 inline block (or to no metadata).
 
@@ -31,12 +32,14 @@ Every path below is equivalent, in this precedence order:
 2. a sidecar beside the source (either name above, or the lone `*.stmeta.json`)
 3. the first `/* ... */` comment block in the body, wherever it is
 
-Precedence is not a fallback chain for a broken file: a `--meta` file that is
-missing, or a `--meta`/sidecar file that does not parse, aborts the run with
-exit 1 (`could not read pass metadata`) — it does not fall through to the next
-source. Fix or remove it. The inline block is the exception: only the first
-comment block is tried, so if that block is an ordinary comment rather than
-JSON metadata, there is no inline metadata and later blocks are not looked at.
+Precedence is not a fallback chain for a broken file. A missing
+`--meta` file aborts the run with exit 1. A `--meta` or sidecar file
+that does not parse also aborts the run with exit 1 (`could not read
+pass metadata`). The run does not fall through to the next source. Fix
+the file or remove it. The inline block is the exception. The tool
+tries only the first comment block. If that block is an ordinary
+comment rather than JSON metadata, there is no inline metadata. The
+tool does not look at later blocks.
 
 ## The sidecar
 
@@ -53,9 +56,9 @@ The only key that changes the safety verdict is `channels`:
 `sampler` is the important field. `source` is free text and only appears in
 the confirmation message.
 
-The inline form is the same JSON in a `/*{ ... }*/` block anywhere in the
-`.shadertoy` file — it does not have to be at the top. Only the first comment
-block in the file is tried (see above):
+The inline form is the same JSON in a `/*{ ... }*/` block anywhere in
+the `.shadertoy` file. It does not have to sit at the top. The tool
+tries only the first comment block in the file:
 
 ```
 /*{
@@ -64,11 +67,12 @@ block in the file is tried (see above):
 void mainImage(out vec4 fragColor, in vec2 fragCoord) { ... }
 ```
 
-`passes`, `final_pass` and `uniforms` are accepted if present but ignored: no
-pass is ever selected from them. The converter converts the one body in the
-source file as supplied — if your Shadertoy shader has several passes, supply
-the body you want converted (the final pass's body, if you want the screen
-image) together with its channel bindings.
+`passes`, `final_pass` and `uniforms` are accepted if present. The tool
+ignores them. It never selects a pass from them. The converter converts
+the one body in the source file as supplied. If your Shadertoy shader
+has several passes, supply the body you want converted. Use the final
+pass body if you want the screen image. Supply its channel bindings
+with it.
 
 ## What VS 2 can represent
 
@@ -82,7 +86,7 @@ slot can hold many things, and only the shader page says which.
 | no sidecar, or the channel is absent from it | Converts, marked **UNVERIFIED**; `--strict` exits 5 |
 | declared with no `sampler` | Converts, marked **UNVERIFIED** |
 | `buffer`, `cube`, `cubemap`, `keyboard` | **Declined**: `shadertoy-unrepresentable-channel` |
-| `audio` | Converts when the body reads the channel and a slot is free for `react`; the shader reads `fftTex` through an emitted `stAudioTex`, and the manifest carries a `react` knob (default 1.0) that scales the read to silence at 0. The spectrum row is real; the waveform row is a labelled stand-in. No companion file is written |
+| `audio` | Converts when the body reads the channel and a slot is free for `react`. The shader reads `fftTex` through an emitted `stAudioTex`. The manifest carries a `react` knob with default 1.0. That knob scales the read to silence at 0. The spectrum row is real. The waveform row is a labelled stand-in. No companion file is written |
 
 Two rules hold regardless of the sidecar:
 
@@ -94,9 +98,10 @@ Two rules hold regardless of the sidecar:
 
 ## Scope
 
-Metadata is consulted only for Shadertoy-style sources and PlainGLSL sources.
-ISF and GLSLSandbox sources ignore it: `--meta` on one of those is ignored with
-a note, and a sidecar beside one is not loaded.
+Metadata is consulted only for Shadertoy-style sources and PlainGLSL
+sources. ISF and GLSLSandbox sources ignore it. `--meta` on one of
+those is ignored with a note. The tool does not load a sidecar beside
+one.
 
 ## Worked example
 

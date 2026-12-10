@@ -10,9 +10,9 @@ $ vs2convert polyhedral.fs
   note: baked: Speed -> 1.0 (speed baked per rule 4)
 ```
 
-*A real conversion succeeding — command typed, output written beside the input, knobs kept in the ✅ line.*
+*This is a real conversion that succeeded. The output file sits beside the input. The first line lists the knobs.*
 
-It works out what VS 2 can express, rewrites the code to match, and declines by name the parts it can't — with the source's knobs kept as VS 2 knobs, so you load the result in VS 2 and turn the same controls.
+The converter works out what VS 2 can express. It rewrites the code to match. It names the parts it cannot express instead of converting them. It keeps the source knobs as VS 2 knobs. You load the result in VS 2 and turn the same knobs.
 
 ## Install
 
@@ -21,7 +21,7 @@ pipx install vs2convert
 uv tool install vs2convert
 ```
 
-The first is the persistent install. Run it once without installing instead:
+The first is the persistent install. You can run it once without installing it:
 
 ```sh
 uvx vs2convert my-shader.fs
@@ -33,7 +33,7 @@ uvx vs2convert my-shader.fs
 vs2convert my-shader.fs
 ```
 
-That writes `my-shader.frag` beside the input. Name it yourself when you want it somewhere else:
+That writes `my-shader.frag` beside the input. Give an output path when you want the file somewhere else:
 
 ```sh
 vs2convert my-shader.fs path/to/output.frag
@@ -41,15 +41,15 @@ vs2convert my-shader.fs path/to/output.frag
 
 ## Shaders that read sound
 
-If your Shadertoy shader reads a sound channel, declare that channel as audio in its pass metadata, then convert as usual:
+If your Shadertoy shader reads a sound channel, declare that channel as audio in its pass metadata. Then convert the shader:
 
 ```sh
 vs2convert my-shader.fs --meta pass.json
 ```
 
-It reads VS 2's real spectrum through `fftTex`, with a `react` knob that starts full. Its waveform row is a labelled stand-in built from the spectrum level, because VS 2 supplies no waveform — check that part by eye in VS 2.
+It reads VS 2's real spectrum through `fftTex`. It adds a `react` knob set to full. It builds the waveform row from the spectrum level as a labelled stand-in because VS 2 supplies no waveform. Check that part by eye in VS 2.
 
-Two cases stop with a decline: the source already spends all seven knobs, leaving no room for `react`; or the sound channel is read in a shape the converter does not handle. Either way the message names the problem, and the fix is a knob to spare or converting that one by hand. Neither decline can be forced past with `--force`.
+Two cases cause a decline. The source uses all seven knobs and leaves no room for `react`. The converter also declines a sound channel read in a shape it does not handle. The message names the problem in each case. Free a knob or convert that shader by hand. `--force` overrides neither decline.
 
 ## When it declines
 
@@ -68,20 +68,20 @@ $ vs2convert two_ch.txt
 Report this with the source: https://github.com/andrewpmiller/vs2convert/issues/new?title=Declined%3A+two_ch.txt+%28shadertoy-multi-channel%29&body=Command%3A+vs2convert+two_ch.txt%0A%0ARejections%3A%0A-+suitability%2Fshadertoy-multi-channel%3A+reads+2+distinct+iChannels+%28iChannel01%29%3B+VS-2+binds+one+imageTex+and+one+fixed+audio+sampler+%28fftTex%29%2C+so+the+channels+would+have+to+be+collapsed.+Convert+by+hand%0A%0ASource+%28truncated%29%3A%0Avoid+mainImage%28out+vec4+fragColor%2C+in+vec2+fragCoord%29+%7B%0A++++vec2+uv+%3D+fragCoord+%2F+iResolution.xy%3B%0A++++fragColor+%3D+texture%28iChannel0%2C+uv%29+%2B+texture%28iChannel1%2C+uv%29%3B%0A%7D%0A
 ```
 
-*A shader VS 2 cannot express declines by name, with the reason and what to do next, and nothing written.*
+*The converter declines a shader that VS 2 cannot express. It prints the reason and the next step. It writes nothing.*
 
 ## Where the detail is
 
-- [docs/install.md](docs/install.md) — every install path, including the `render` extra `--verify` needs.
-- [docs/cli.md](docs/cli.md) — every flag, exit codes, and what goes to stdout.
-- [docs/what-converts.md](docs/what-converts.md) — formats, the seven-knob budget, and what is refused and why.
-- [docs/conversion-rules.md](docs/conversion-rules.md) — how the manifest and body are built, pan and aspect, transparency, and the sound reader.
-- [docs/troubleshooting.md](docs/troubleshooting.md) — the decline catalogue, symptom to cause.
-- [docs/shadertoy.md](docs/shadertoy.md) — channel metadata, including declaring a sound channel.
+- [docs/install.md](docs/install.md) covers every install path. It includes the `render` extra that `--verify` needs.
+- [docs/cli.md](docs/cli.md) lists every flag and exit code. It states what goes to stdout.
+- [docs/what-converts.md](docs/what-converts.md) lists the formats, the seven-knob budget, and the refusals with their reasons.
+- [docs/conversion-rules.md](docs/conversion-rules.md) explains how the converter builds the manifest and the body. It covers pan and aspect, transparency, and the sound reader.
+- [docs/troubleshooting.md](docs/troubleshooting.md) gives the cause for each symptom in the decline catalogue.
+- [docs/shadertoy.md](docs/shadertoy.md) covers channel metadata, including how to declare a sound channel.
 
 ---
 
-Bugs and bad conversions: <https://github.com/andrewpmiller/vs2convert/issues>. Include the source, the exact command, and the full output.
+Report bugs and bad conversions at <https://github.com/andrewpmiller/vs2convert/issues>. Include the source, the exact command, and the full output.
 
 `vs2convert` is an independent project and is not affiliated with Imaginando, the maker of VS 2.
 

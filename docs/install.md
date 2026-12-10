@@ -2,8 +2,7 @@
 
 Pick the pipx or uv route and you get a permanent `vs2convert` command
 on your `PATH`. The rest covers one-off runs, existing pip setups, and
-virtual environments. The routes are in the order most people should
-try them.
+virtual environments. Try the routes in this order.
 
 ## pipx (recommended)
 
@@ -18,12 +17,12 @@ vs2convert my-shader.fs
 
 pipx needs a recent Python to build that isolated environment.
 `vs2convert` requires Python 3.10 or newer (`requires-python >= 3.10`).
-That floor is the one fact that surprises people: a stock Mac ships
-`/usr/bin/python3` at 3.9.6, below the floor, and a fresh Windows install
-ships no Python at all. So this page offers no "use your system Python"
-route. If the only Python you have is below the floor, skip to the uv
-route below, which brings its own Python and makes the floor stop
-mattering.
+That floor surprises people. A stock Mac ships `/usr/bin/python3` at
+3.9.6. That version sits below the floor. A fresh Windows install ships
+no Python at all. This page offers no "use your system Python" route.
+If the only Python you have sits below the floor, skip to the uv route
+below. The uv route brings its own Python. The floor stops mattering
+there.
 
 If your shell cannot find `vs2convert` after installing, run
 `pipx ensurepath` to put the directory pipx installs commands into on
@@ -74,10 +73,9 @@ open a new terminal.
 uvx vs2convert my-shader.fs
 ```
 
-This runs the current release in a throwaway environment and leaves
-nothing on your `PATH`. It is the quick one-off route, not an install:
-every run repeats it, so the persistent routes above are the ones to
-keep.
+This runs the current release in a throwaway environment. It leaves
+nothing on your `PATH`. It is the quick one-off route. It is not an
+install. Every run repeats it. Keep the persistent routes above.
 
 ## pip, and the developer venv route
 
@@ -103,9 +101,9 @@ On Windows the venv commands live in `.venv\Scripts\` instead of
 
 ## Render verification
 
-Converting needs no GPU. Checking a conversion with `--verify` does: it
-needs `moderngl`, NumPy and Pillow, plus a working GL driver on the
-machine. Add the `render` extra to whichever install you chose:
+Converting needs no GPU. Checking a conversion with `--verify` needs a
+GPU. It needs `moderngl`, NumPy and Pillow. It needs a working GL driver
+on the machine. Add the `render` extra to whichever install you chose:
 
 ```sh
 pipx install "vs2convert[render]"                       # pipx
@@ -114,18 +112,18 @@ uvx --from 'vs2convert[render]' vs2convert my-shader.fs --verify
 pip install "vs2convert[render]"                        # pip
 ```
 
-One exception: if you already installed the plain `vs2convert` with
-pipx, `pipx install "vs2convert[render]"` leaves that install as it is.
-Reinstall with the extra instead:
+There is one exception. If you already installed the plain `vs2convert`
+with pipx, `pipx install "vs2convert[render]"` leaves that install as it
+is. Reinstall with the extra instead:
 
 ```sh
 pipx install --force "vs2convert[render]"
 ```
 
-Without the extra, converting still works as usual. Only
-`--verify` stops, exiting with code 2 and reporting
-"render verification unavailable". That means the render stack is
-missing on this machine, not that the shader failed to convert.
+Without the extra, conversion still works. Only `--verify` stops. It
+exits with code 2. It reports "render verification unavailable". The
+render stack is missing on this machine. The shader did not fail to
+convert.
 
 ## Upgrade and uninstall
 
