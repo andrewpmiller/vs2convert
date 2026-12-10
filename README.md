@@ -2,7 +2,13 @@
 
 Turn a Shadertoy, ISF, or GLSLSandbox shader into a `.frag` file for VS 2.
 
-![Happy-path conversion](https://raw.githubusercontent.com/andrewpmiller/vs2convert/main/docs/assets/happy.gif)
+```text
+$ vs2convert polyhedral.fs
+✅ polyhedral.fs  ->  polyhedral.frag
+  ISF · 3 params · validated
+
+  note: baked: Speed -> 1.0 (speed baked per rule 4)
+```
 
 *A real conversion succeeding — command typed, output written beside the input, knobs kept in the ✅ line.*
 
@@ -47,7 +53,20 @@ Two cases stop with a decline: the source already spends all seven knobs, leavin
 
 ## When it declines
 
-![A conversion declining](https://raw.githubusercontent.com/andrewpmiller/vs2convert/main/docs/assets/decline.gif)
+```text
+$ vs2convert two_ch.txt
+❌ two_ch.txt - declined
+  suitability/shadertoy-multi-channel: reads 2 distinct iChannels
+  (iChannel01); VS-2 binds one imageTex and one fixed audio sampler
+  (fftTex), so the channels would have to be collapsed. Convert by
+  hand
+    VS-2 binds one image. Strip the shader down to a single channel,
+  or convert by hand.
+  -> fix the source, or convert it by hand
+  exit 3 . nothing written
+
+Report this with the source: https://github.com/andrewpmiller/vs2convert/issues/new?title=Declined%3A+two_ch.txt+%28shadertoy-multi-channel%29&body=Command%3A+vs2convert+two_ch.txt%0A%0ARejections%3A%0A-+suitability%2Fshadertoy-multi-channel%3A+reads+2+distinct+iChannels+%28iChannel01%29%3B+VS-2+binds+one+imageTex+and+one+fixed+audio+sampler+%28fftTex%29%2C+so+the+channels+would+have+to+be+collapsed.+Convert+by+hand%0A%0ASource+%28truncated%29%3A%0Avoid+mainImage%28out+vec4+fragColor%2C+in+vec2+fragCoord%29+%7B%0A++++vec2+uv+%3D+fragCoord+%2F+iResolution.xy%3B%0A++++fragColor+%3D+texture%28iChannel0%2C+uv%29+%2B+texture%28iChannel1%2C+uv%29%3B%0A%7D%0A
+```
 
 *A shader VS 2 cannot express declines by name, with the reason and what to do next, and nothing written.*
 
