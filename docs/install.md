@@ -1,5 +1,7 @@
 # Install vs2convert
 
+*Part of the [vs2convert](../README.md) documentation.*
+
 Pick the pipx or uv route and you get a permanent `vs2convert` command
 on your `PATH`. The rest covers one-off runs, existing pip setups, and
 virtual environments. Try the routes in this order.

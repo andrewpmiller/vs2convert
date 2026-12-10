@@ -1,5 +1,7 @@
 # What converts
 
+*Part of the [vs2convert](../README.md) documentation.*
+
 This page helps you predict a conversion before you run the tool. It
 lists the accepted inputs. It lists the one-image limit and the
 seven-parameter limit. It names every decline gate. It identifies each
@@ -133,7 +135,7 @@ declines. See [the command line](cli.md#--force) for the flag itself.
 | `body-feedback-refs` (convert, exit 1) | `PASSINDEX` together with `bufferA` to `bufferD`, `BufferA` to `BufferD`, or feedback references in the body | Yes | Keep only the final pass and remove the buffer reads, or convert by hand. `--force` writes a fallback starting point. `PASSINDEX` alone converts; it is only the feedback reads that trip this gate. |
 | `isf-multiple-image-inputs` (convert, exit 1) | Two or more ISF `INPUTS` entries with `TYPE: "image"` | **No** | Keep one image input, or convert by hand. One image becomes `imageTex`; the rest have nowhere to bind. |
 | `shadertoy-unrepresentable-channel` (convert, exit 1) | Metadata declaring a channel as a buffer, cubemap or keyboard | **No** | If the channel is really a texture or sound, fix the metadata. A buffer, cubemap or keyboard channel has no VS 2 input at all; rewrite the shader without it, or convert by hand. |
-| `shadertoy-audio-sample-shape` (convert, exit 1) | A channel declared `audio` is read in a shape the rewrite does not cover. An `iChannelN` identifier survives the audio sample rewrite. Examples include `textureGrad(...)` and the sampler passed to a helper | **No** | Rewrite the reads as `texture(...)`, `textureLod(...)` or `texelFetch(...)` directly on the declared channel, or convert by hand. |
+| `shadertoy-audio-sample-shape` (convert, exit 1) | A channel declared `audio` is read in a shape the rewrite does not cover. An `iChannelN` identifier survives the audio sample rewrite. Examples include `textureGrad(...)` and the sampler passed to a helper | **No** | Rewrite the reads into a covered shape directly on the declared channel (see [Supported sample rewrites](conversion-rules.md#supported-sample-rewrites)), or convert by hand. |
 | `shadertoy-channel-uncertainty` (convert, exit 0, not a decline) | A single `iChannelN` read mapped to `imageTex` without metadata saying what the channel holds | n/a, converts either way | Supply metadata declaring the channel (see [Shadertoy sources](shadertoy.md)), or accept the `UNVERIFIED` marker in the file. `--strict` declines it with exit 5 and writes nothing. |
 | `engine-var-redeclaration` (suitability, exit 3) | A top-level declaration of an engine variable (`resolution`, `time`, `texCoord`, and others) | Yes, past suitability only | Delete the redeclaration; VS 2 supplies the name. Note the forced path then declines at validation (`validate/structural-validation`), so deleting it is the real fix either way. |
 | `too-many-parameters` (suitability, exit 3; convert, exit 1) | More than seven counted parameters; or a channel declared `audio` with all seven slots spent and no room for `react` | **No**, at either stage | Bring the counted parameters down to seven. Drop extras. Fix their values in the source. For the audio case, free one slot so `react` fits. An over-budget ISF source does not reach this gate at all. The tool bakes it instead. See the asymmetry above. |
@@ -185,10 +187,10 @@ These convert, and are stated as approximations, not presented as faithful:
 
 - **The waveform row of the audio reader is a stand-in.** VS 2 supplies no
   waveform, so the emitted `stAudioTex` derives the waveform row from the
-  spectrum level. The conversion prints an `audio:` note saying so, and the
+  spectrum level. The conversion prints an `audio:` warning saying so, and the
   emitted reader carries the same statement in its comments. There is no
   `UNVERIFIED` marker for this approximation. It appears on neither the
-  terminal nor the file. The note is the disclosure.
+  terminal nor the file. The warning is the disclosure.
 - **The `hzToX` FFT axis is a fixed default. It is not a tuned mapping.**
   It assumes 20 to 24000 Hz with log spacing. It is untuned below 100 Hz.
   The log law does not describe that range. The top should track the

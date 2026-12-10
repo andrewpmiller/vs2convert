@@ -1,5 +1,7 @@
 # Shadertoy sources
 
+*Part of the [vs2convert](../README.md) documentation.*
+
 A Shadertoy `.txt` paste contains the **body only**. The file does not
 state how many passes the shader has. It does not state which pass
 writes the screen. It does not state the binding for each `iChannel`.
@@ -86,7 +88,7 @@ slot can hold many things, and only the shader page says which.
 | no sidecar, or the channel is absent from it | Converts, marked **UNVERIFIED**; `--strict` exits 5 |
 | declared with no `sampler` | Converts, marked **UNVERIFIED** |
 | `buffer`, `cube`, `cubemap`, `keyboard` | **Declined**: `shadertoy-unrepresentable-channel` |
-| `audio` | Converts when the body reads the channel in a covered sample shape and a slot is free for `react`. The shader reads `fftTex` through an emitted `stAudioTex`. The manifest carries a `react` knob with default 1.0. That knob scales the read to silence at 0. The spectrum row is real. The waveform row is a labelled stand-in. No companion file is written |
+| `audio` | Converts when the body reads the channel in a [covered sample shape](conversion-rules.md#supported-sample-rewrites) and a slot is free for `react`. The shader reads `fftTex` through an emitted `stAudioTex`. The manifest carries a `react` knob with default 1.0. That knob scales the read to silence at 0. The spectrum row is real. The waveform row is a labelled stand-in. No companion file is written |
 
 Two rules hold regardless of the sidecar:
 
@@ -100,7 +102,7 @@ Two rules hold regardless of the sidecar:
 
 Metadata is consulted only for Shadertoy-style sources and PlainGLSL
 sources. ISF and GLSLSandbox sources ignore it. `--meta` on one of
-those is ignored with a note. The tool does not load a sidecar beside
+those is ignored with a warning. The tool does not load a sidecar beside
 one.
 
 ## Worked example

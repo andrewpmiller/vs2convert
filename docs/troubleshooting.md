@@ -1,5 +1,7 @@
 # Troubleshooting
 
+*Part of the [vs2convert](../README.md) documentation.*
+
 This page is organised by what you see, not by what the tool calls it. Find the
 symptom that matches your screen, read what it means, and do the action at the
 end of the entry. Every entry ends in an action. Gate ids are kept in the text
@@ -131,9 +133,9 @@ the shader body (dead knob)`. VS 2 never draws a knob that changes
 nothing. See [Dead parameters](conversion-rules.md#dead-parameters). A
 `--force` run past a forceable gate can emit the minimal fallback body.
 The knobs you expect were never wired into a real body. **Do.** Read the
-notes under the verdict line of the run. If the terminal said the
+warnings under the verdict line of the run. If the terminal said the
 parameter was dropped, make the body read it and reconvert. If the run
-was forced, look for `FORCED past a hard conversion gate` in the notes.
+was forced, look for `FORCED past a hard conversion gate` in the warnings.
 Treat the converted shader as a starting point. It is not a working shader. Fix
 the gate cause. Reconvert without `--force`.
 
@@ -145,8 +147,8 @@ Work these in order; each ends in the check that settles it:
   unverified as `imageTex`. VS 2 shows whatever image is bound. It does
   not show sound. **Do.** Declare the channel `audio`. Use `--meta`, a
   sidecar, or an inline block. See [Shadertoy sources](shadertoy.md).
-  Reconvert. Check the terminal for the note `audio: iChannel0 is audio:
-  mapped to VS-2's audio input, fftTex`. If that note is absent, the
+  Reconvert. Check the terminal for the warning `audio: iChannel0 is audio:
+  mapped to VS-2's audio input, fftTex`. If that warning is absent, the
   declaration did not take.
 - **`react` at 0.** The knob scales the read to silence at 0. **Do.** Turn
   `react` up. `1.0` is full. If your source declared `react`, the tool
@@ -156,10 +158,8 @@ Work these in order; each ends in the check that settles it:
 - **No audio input wired in VS 2.** The converted file reads `fftTex`; the
   layer still needs its audio/spectrum source. **Do.** Wire the audio input to
   the layer in VS 2, then retest with sound playing.
-- **A passing `--verify` told you so.** It did not. `--verify` binds a
-  synthetic `fftTex`. The file compiles and draws. The CLI never runs
-  the quiet-versus-loud comparison. A pass proves that the file compiles
-  and draws. It does not prove that the file reacts. **Do.** Judge the
+- **A passing `--verify` told you so.** It did not prove a sound reaction.
+  See [`--verify`](cli.md#--verify). **Do.** Judge the
   reaction by eye in VS 2 with sound playing.
 
 ## "It declined my sound shader"
@@ -186,7 +186,7 @@ Two named causes, both exit 1 and neither `--force`-able:
 
 This result is expected. The file labels the row as a stand-in. VS 2
 supplies no waveform. The bottom row of the audio reader derives from
-the spectrum level. The conversion `audio:` note says so. The reader
+the spectrum level. The conversion `audio:` warning says so. The reader
 comments in the file say so. **Do.** Leave the source unchanged. Judge the
 spectrum row. Know that the waveform row is an approximation. See
 [Converting a sound channel](conversion-rules.md#converting-a-sound-channel).
@@ -208,7 +208,7 @@ shows that the file compiles and draws with the synthetic inputs from
 the render pipeline. It does not prove that the conversion matches the
 source shader. The `UNVERIFIED` marker names the part the tool could not
 prove. A declared sound channel has no marker for the waveform
-stand-in. The `audio:` notes name it. The file comments name it. The
+stand-in. The `audio:` warnings name it. The file comments name it. The
 tool omits the marker by design. Do not search the file for a marker
 that is absent by design. **Do.** Compare the converted file against the
 original in VS 2 side by side. Check the file for a `// UNVERIFIED:`

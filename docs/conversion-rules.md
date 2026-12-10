@@ -1,5 +1,7 @@
 # Conversion rules
 
+*Part of the [vs2convert](../README.md) documentation.*
+
 This page explains how a source shader becomes the manifest and the body
 of a converted `.frag`. It explains why the result looks the way it does.
 Read it before you change the converter. Read it before you review a
@@ -460,9 +462,9 @@ knob, at default `1.0` with no `min`/`max`, like every other parameter:
   adds a fresh `react` at `1.0`. The tool prints no deviation warning.
   The dropped knob never scaled anything.
 
-### Notes versus the marker
+### Warnings versus the marker
 
-Declared audio produces its disclosure on the terminal, as `audio:` notes:
+Declared audio produces its disclosure on the terminal, as `audio:` warnings:
 
 ```text
 note: audio: iChannel0 is audio: mapped to VS-2's audio input, fftTex
@@ -473,7 +475,7 @@ note: iChannel0 is audio: converted against VS-2's fixed audio sampler
 
 The same statement sits in the emitted reader comments in the file. The
 tool adds **no `UNVERIFIED` marker** for the waveform stand-in. It adds a
-marker on neither the terminal nor the file. The notes and the comments
+marker on neither the terminal nor the file. The warnings and the comments
 are the disclosure. They are not a marker.
 
 Contrast the undeclared case. The same body with no metadata converts as
@@ -483,7 +485,7 @@ section. The outputs carry these signals:
 
 | Case | Terminal | File |
 |---|---|---|
-| Channel declared `audio` | `audio:` notes; spectrum real, waveform an approximation | reader comments say the same; **no** `UNVERIFIED` marker |
+| Channel declared `audio` | `audio:` warnings; spectrum real, waveform an approximation | reader comments say the same; **no** `UNVERIFIED` marker |
 | No metadata | short `unverified:` block | `UNVERIFIED` marker after the manifest |
 
 ### The audio worked example, in file order

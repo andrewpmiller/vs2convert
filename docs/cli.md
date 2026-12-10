@@ -1,5 +1,7 @@
 # The command line
 
+*Part of the [vs2convert](../README.md) documentation.*
+
 The basic form takes a source file and, optionally, where to write the
 converted shader:
 
@@ -30,7 +32,7 @@ happens. A dry run still writes nothing to it.
 ## `--dry-run`
 
 **What it changes.** Nothing is written. The converted shader is the only
-thing on stdout, and the verdict line and notes go to stderr, so this
+thing on stdout, and the verdict line and warnings go to stderr, so this
 redirects to a valid file:
 
 ```sh
@@ -144,13 +146,13 @@ tried. See [shadertoy.md](shadertoy.md) for the metadata forms.
 
 Shadertoy-style and PlainGLSL sources consult metadata. ISF and
 GLSLSandbox sources ignore it. `--meta` on one of those is ignored with
-an `ignoring --meta:` note. A sidecar beside one is ignored silently.
+an `ignoring --meta:` warning. A sidecar beside one is ignored silently.
 
 A channel can be declared `audio` in the metadata. That declaration
 gives the channel the `audio` status. `audio` differs from `confirmed`
 and from `unverified`. The generator converts that channel against VS
 2's `fftTex` sound sampler. It adds a `react` knob. The run reports it
-with terminal `audio:` notes.
+with terminal `audio:` warnings.
 With no metadata at all, the channel stays `unverified` and is guessed as
 the `imageTex` image. Declaring `audio` is what opts a sound channel out
 of that guess.
@@ -164,7 +166,7 @@ or when the warning below tells you a channel was guessed.
 ## `-v`, `--verbose`
 
 **What it changes.** It adds progress steps (`reading ...`, `converting`)
-and prints the full `UNVERIFIED` paragraph on stderr. Notes already print
+and prints the full `UNVERIFIED` paragraph on stderr. Warnings already print
 in full without it, and the flag does not change the conversion or the
 file.
 
