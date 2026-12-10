@@ -12,8 +12,6 @@ result. The sections below cover the choices you'll actually make:
 sound-reactive shaders, checking a conversion before you trust it, and what
 to do when the converter stops.
 
-Using pip, uv, or `--verify`? See [Install](#install).
-
 ## Install
 
 You need Python 3.10+ and VS 2.
