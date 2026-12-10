@@ -15,10 +15,11 @@ uv tool install vs2convert
 vs2convert my-shader.fs
 ```
 
-uv helps where Python is the problem, because it downloads and manages
-its own Python. `vs2convert` requires Python 3.10 or newer
-(`requires-python >= 3.10`). uv brings a Python that meets that floor.
-You never install Python by hand.
+uv looks after Python and the dependencies for you. It downloads and
+manages its own Python, builds the isolated environment, and installs
+what `vs2convert` needs into it. `vs2convert` requires Python 3.10 or
+newer (`requires-python >= 3.10`). The Python uv brings meets that
+floor. You install neither Python nor dependencies by hand.
 
 If you do not have uv yet, install it with the installer for your
 system. On macOS and Linux:
@@ -63,8 +64,8 @@ That floor surprises people. A stock Mac ships `/usr/bin/python3` at
 3.9.6. That version sits below the floor. A fresh Windows install ships
 no Python at all. This page offers no "use your system Python" route.
 If the only Python you have sits below the floor, use the uv route
-above instead. It brings its own Python, so the floor stops mattering
-there.
+above instead. uv looks after Python and the dependencies for you, so
+the floor stops mattering there.
 
 If your shell cannot find `vs2convert` after installing, run
 `pipx ensurepath` to put the directory pipx installs commands into on
