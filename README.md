@@ -146,30 +146,31 @@ is not a drop-in replacement for every channel type, so the output is marked
 and you should look at it in VS 2 before trusting it. The file is written and
 the run exits 0. With `--strict` the run exits 5 instead, and writes nothing.
 
-## Audio
+## Audio-reactive shaders
 
-Audio is not a flag. A successful conversion writes one `.frag`, never a
-companion. There are two paths, and they are not interchangeable.
+**Shadertoy shaders that read a sound channel.** Tell vs2convert which
+channel carries the sound — in `--meta`, a `.stmeta.json` sidecar next to the
+source, or an inline `/*{...}*/` block at the top of the file — then convert
+as usual:
 
-**A Shadertoy sound channel.** A source whose channel metadata declares
-`audio` converts to one `.frag` that reads VS 2's `fftTex` sampler, provided
-the body reads that channel and the source has a free slot for `react`. The
-manifest carries a `react` knob (default 1.0, no `min`/`max`); a source that
-already declares `react` keeps it, forced to 1.0. `react` scales the sampled
-level, so the shader reacts on load and `react` at 0 is silence. The emitted
-reader's spectrum row is real; VS 2 supplies no waveform, so the waveform row
-is a labelled, time-based stand-in. Declare the channel in pass metadata:
-`--meta`, a `.stmeta.json` sidecar, or an inline `/*{...}*/` block. Without a
-declaration the channel keeps the ordinary image/UNVERIFIED handling. A
-source with no free slot, or a sample shape the reader cannot express, is
-declined rather than written wrong.
+```sh
+vs2convert my-shader.fs --meta pass.json
+```
 
-**A plain material.** Its audio reactivity is wired in VS 2's Matrix, not by
-the converter. Load the `.frag`, set a baseline, then map a knob to an audio
-amplitude trigger or an isolated spectrum band. Good candidates by material
-family: motion and scale to bass, colour to highs. The up-to-seven knobs a
-plain conversion writes are the visual controls the Matrix drives; no knob is
-spent on audio.
+The conversion reads VS 2's spectrum sampler (`fftTex`) and adds a `react`
+knob, full by default, so the shader reacts to music as soon as you load it.
+Turn `react` down to mute the sound response; at 0 the shader is silent. The
+spectrum row the shader reads is the real spectrum. VS 2 has no waveform
+texture, so the waveform row is a stand-in built from the spectrum level —
+expect it to differ from Shadertoy's waveform, and check the result in VS 2.
+If your source already uses all seven knobs, or reads the sound channel in a
+shape the reader can't express, the converter declines and tells you why.
+
+**Every other shader.** Set up the sound response in VS 2's Matrix: load the
+converted `.frag`, set each knob to a baseline you like, then map a knob to
+an audio trigger or a spectrum band. Motion and scale knobs suit bass;
+colour knobs suit the highs. The knobs in the converted file are the visual
+controls you map from.
 
 ## Options
 
