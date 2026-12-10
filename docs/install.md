@@ -107,7 +107,17 @@ On Windows the venv commands live in `.venv\Scripts\` instead of
 
 Converting needs no GPU. Checking a conversion with `--verify` needs a
 GPU. It needs `moderngl`, NumPy and Pillow. It needs a working GL driver
-on the machine. Add the `render` extra to whichever install you chose:
+on the machine.
+
+What you gain from it: `--verify` renders the converted shader headlessly
+before you open VS 2. It prints luminance mean, spread, alpha and motion
+on the success line. It fails the run on an empty, flat or dark result.
+It also fails on a frozen result from a shader whose manifest declares
+movement. That is machine evidence the file compiles and draws, instead
+of finding out by eye in VS 2. See [`--verify`](cli.md#--verify) for the
+flag itself.
+
+Add the `render` extra to whichever install you chose:
 
 ```sh
 uv tool install "vs2convert[render]"                    # uv
@@ -124,7 +134,9 @@ is. Reinstall with the extra instead:
 pipx install --force "vs2convert[render]"
 ```
 
-Without the extra, conversion still works. Only `--verify` stops. It
+Without the extra, conversion still works. The converted file is the
+same either way. Only `--verify` stops. You lose the render check. VS 2
+is where you find out whether the result draws properly. It
 exits with code 2. It reports "render verification unavailable". The
 render stack is missing on this machine. The shader did not fail to
 convert.
