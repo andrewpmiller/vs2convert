@@ -231,26 +231,28 @@ The stage in the decline line decides the code. `suitability/...` exits 3.
 |---|---|---|
 | 0 | Converted and validated. With `--verify`, also rendered. | `vs2convert seven.shadertoy` |
 | 1 | Declined at the convert or validate stage, or the input or metadata could not be read, or a render check failed. Nothing written. | `vs2convert --meta buf.json buf.shadertoy` (channel declared a buffer) |
-| 2 | Render verification unavailable, or bad command-line usage. Nothing written on the unavailable path. | `vs2convert --verify ok.fs` without the render extra; also `vs2convert --bogus ok.fs` and `vs2convert -` with no output path |
+| 2 | Render verification unavailable, or bad command-line usage. Nothing is written in either case. | `vs2convert --verify ok.fs` without the render extra; also `vs2convert --bogus ok.fs` and `vs2convert -` with no output path |
 | 3 | Suitability decline. The source is not suitable for conversion at the first stage. Nothing written. | `vs2convert multi.shadertoy` (two distinct channels) |
 | 4 | The output could not be written, for example an output path that is the input file, or a folder that does not exist. Nothing written. | `vs2convert ok.fs ok.fs` |
-| 5 | `--strict`, and the conversion was unverified. Writes nothing. | `vs2convert --strict ch.shadertoy` |
+| 5 | `--strict` stopped an unverified conversion. Nothing is written. | `vs2convert --strict ch.shadertoy` |
 
-Exit 3 is the suitability stage only. A convert-stage decline never
-exits 3, which is why the same gate can carry two codes. The
-seven-parameter budget is the case to watch:
+One gate carries two codes. Read the stage word before the slash, not
+the gate name after it. The stages are points in the run: `suitability`
+is the first check, before conversion starts. `convert` is during
+conversion. `validate` is the structural check on the finished file.
+
+The seven-parameter budget is the case to watch:
 
 - `suitability/too-many-parameters` exits **3**. A Shadertoy or
-  GLSLSandbox source over seven parameters declines here, for example
-  `vs2convert eight.shadertoy`.
-- `convert/too-many-parameters` exits **1**. A source with a channel
-  declared `audio` and seven parameters already spent has no slot for the
-  `react` knob, and declines at the convert stage, for example
+  GLSLSandbox source already over seven parameters declines at the
+  first check, for example `vs2convert eight.shadertoy`.
+- `convert/too-many-parameters` exits **1**. A source passed the first
+  check with exactly seven parameters. A channel declared `audio` then
+  needs an eighth slot for its `react` knob, so it declines during
+  conversion, for example
   `vs2convert --meta pass.json noslot.shadertoy`.
 
-Never take one exit code for `too-many-parameters` without its stage. The
-channel cases split the same way. Two distinct `iChannel`s are a
-suitability decline at exit 3. One channel declared unrepresentable in
-the metadata is raised at the convert stage at exit 1. The two audio
-declines also exit 1. They cover the unsupported sample shape and the
-missing `react` slot.
+Channel declines split by stage too. Two or more distinct `iChannel`s
+decline at the first check (exit **3**). One channel declared a buffer,
+cubemap or keyboard declines during conversion (exit **1**). Both audio
+declines are convert-stage declines (exit **1**).
