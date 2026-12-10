@@ -10,9 +10,9 @@ $ vs2convert polyhedral.fs
   note: baked: Speed -> 1.0 (speed baked per rule 4)
 ```
 
-*This is a real conversion that succeeded. The output file sits beside the input. The first line lists the knobs.*
+*This is a real conversion that succeeded. The converted file sits beside the input. The first line lists the knobs.*
 
-The converter works out what VS 2 can express. It rewrites the code to match. It names the parts it cannot express instead of converting them. It keeps the source knobs as VS 2 knobs. You load the result in VS 2 and turn the same knobs.
+The converter works out what VS 2 can express. It rewrites the code to match. It names the parts it cannot express instead of converting them. It keeps the source knobs as VS 2 knobs. You load the converted shader in VS 2 and turn the same knobs.
 
 ## Install
 
@@ -74,7 +74,7 @@ Report this with the source: https://github.com/andrewpmiller/vs2convert/issues/
 
 - [docs/install.md](docs/install.md) covers every install path. It includes the `render` extra that `--verify` needs.
 - [docs/cli.md](docs/cli.md) lists every flag and exit code. It states what goes to stdout.
-- [docs/what-converts.md](docs/what-converts.md) lists the formats, the seven-knob budget, and the refusals with their reasons.
+- [docs/what-converts.md](docs/what-converts.md) lists the formats, the seven-knob budget, and the declines with their reasons.
 - [docs/conversion-rules.md](docs/conversion-rules.md) explains how the converter builds the manifest and the body. It covers pan and aspect, transparency, and the sound reader.
 - [docs/troubleshooting.md](docs/troubleshooting.md) gives the cause for each symptom in the decline catalogue.
 - [docs/shadertoy.md](docs/shadertoy.md) covers channel metadata, including how to declare a sound channel.

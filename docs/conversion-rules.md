@@ -78,7 +78,7 @@ to invert. GLSLSandbox uniforms also declare no usable range. The
 converter emits no wrap for those entries. The body reads the knob by
 its manifest name. The converter ships the declared default as the knob
 position. It clamps the position into `0.0` to `1.0`. It prints a
-terminal note when the position falls outside:
+terminal warning when the position falls outside:
 
 ```text
 note: param 'zoom': default 2.5 clamped to 1.0 (knob range 0..1)
@@ -91,7 +91,8 @@ One naming exception overrides all of this. A speed-named input is never
 a knob. That rule applies to bipolar inputs too. A parameter with a
 snake-cased name that contains `speed`, `rate`, `frequency` or `freq`
 is baked into the body instead. See [Baking](#baking). VS 2 `time`
-drives the animation. The converter sets no speed knob in the output.
+drives the animation. The converter sets no speed knob in the converted
+shader.
 
 ## Naming
 
@@ -572,14 +573,14 @@ version. It has a headline. It has two lines of consequence:
 ```
 
 `-v` adds the full paragraph on stderr. It does not gate the other
-notes. The other notes print in full either way. See [Reading the
+warnings. The other warnings print in full either way. See [Reading the
 output](cli.md#reading-the-output). Under `--strict`, the run exits 5
 before writing anything. A strict run never produces this marker.
 
 This marker is the only *marker* the file carries. It is a one-line
 record in the file itself. It states that an assumption went unchecked.
 Baked and dropped notices stay on the terminal. The declared-audio
-waveform disclosure uses terminal notes plus reader comments. Neither
+waveform disclosure uses terminal warnings plus reader comments. Neither
 disclosure is written as an `UNVERIFIED` marker. The [sound-channel
 section](#converting-a-sound-channel) explains the reasons.
 

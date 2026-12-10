@@ -54,13 +54,12 @@ read. The tool does not decline the `audio` sampler as a whole. VS 2 has
 `fftTex`. The tool implements the mapping. Two conditions control the
 conversion:
 
-- **The sample shape is one the rewrite covers.** `texture(...)` on the
-  channel, `textureLod(...)` (bias/lod dropped) and `texelFetch(...)`
-  (mapped onto the 512-wide row) convert. The tool declines anything
-  else with `shadertoy-audio-sample-shape`. Examples include
+- **The sample shape is one the rewrite covers.** The tool declines
+  anything else with `shadertoy-audio-sample-shape`. Examples include
   `textureGrad(...)` and passing the channel sampler into a helper
-  function. A leftover identifier would let the image rename sample the
-  wrong texture.
+  function. [Supported sample
+  rewrites](conversion-rules.md#supported-sample-rewrites) lists the
+  covered shapes.
 - **A `react` slot exists.** If the source has a free parameter slot, the
   knob is added. If the source already declares a parameter named `react`,
   that parameter is reused and its default is forced to `1.0`, with a
@@ -88,7 +87,7 @@ What does **not** count is whatever VS 2 supplies itself: `time`,
 `resolution`, `texCoord`, `color`, `alpha`, `imageTex`, `imageResolution`
 and `fftTex` cost nothing.
 
-Exactly seven parameters convert. Eight parameters do not convert. The
+Exactly seven parameters convert. The
 source format decides the treatment at eight. The tool treats the
 formats differently.
 
@@ -101,12 +100,8 @@ writes nothing.
 
 An ISF source over the budget is **baked**. Eligible numeric inputs
 become knobs up to seven. The tool bakes each surplus input into the
-body at its source default. It names each baked input on the terminal.
-It does not list baked inputs in the written `.frag`. The file contains
-only the substituted values. The tool settles image, non-numeric and
-speed-named inputs before it applies the budget. The seven knobs are the
-first seven eligible inputs. They are not simply the first seven inputs
-in the file.
+body at its source default. [Baking](conversion-rules.md#baking) covers
+which inputs settle before the budget and where the baked names appear.
 
 The same limit applies to both paths. The tool treats them differently.
 It declines Shadertoy and GLSLSandbox sources over the budget. It bakes
@@ -144,7 +139,7 @@ declines. See [the command line](cli.md#--force) for the flag itself.
 | `too-many-parameters` (suitability, exit 3; convert, exit 1) | More than seven counted parameters; or a channel declared `audio` with all seven slots spent and no room for `react` | **No**, at either stage | Bring the counted parameters down to seven. Drop extras. Fix their values in the source. For the audio case, free one slot so `react` fits. An over-budget ISF source does not reach this gate at all. The tool bakes it instead. See the asymmetry above. |
 | `missing-entry-point` (convert, exit 1) | No `mainImage()` for a Shadertoy or plain-GLSL body, or no `main()` for GLSLSandbox | **No** | Add the entry point the format expects, or convert by hand. |
 | `isf-parse-failure` (convert, exit 1) | An ISF file whose JSON manifest does not parse | Yes | Fix the `INPUTS` manifest so it parses. `--force` writes a fallback starting point. |
-| `unsupported-format` (convert, API only) | A format name that has no body converter | Yes, by membership | Use an ISF, Shadertoy, GLSLSandbox or plain-GLSL source. No CLI input reaches this gate. Format detection only ever names formats that have a converter. The tool refuses MilkDrop earlier. |
+| `unsupported-format` (convert, API only) | A format name that has no body converter | Yes, by membership | Use an ISF, Shadertoy, GLSLSandbox or plain-GLSL source. No CLI input reaches this gate. Format detection only ever names formats that have a converter. The tool declines MilkDrop earlier. |
 | `structural-validation` (validate, exit 1) | The converted `.frag` fails the structural validator (for example a redeclared engine variable, a camelCase parameter name, or a malformed manifest) | **No**, in effect | Fix the named problem in the source and reconvert. Validation runs after any forced conversion, so `--force` cannot get a failing file written. |
 | `internal-error` (convert/validate boundary, API) | An unexpected exception while converting or validating | n/a | Report it with the source; the decline line carries an issue link. Well-formed sources do not reach this gate. |
 
@@ -241,11 +236,10 @@ A successful run says `validated`. That word has a narrow meaning:
 - **`--verify` renders and measures.** It reports luminance mean, spread,
   alpha and motion. It fails on an empty, flat or dark result. It also
   fails on a frozen result from a shader whose manifest declares movement.
-  For a sound shader, `--verify` binds a synthetic `fftTex`. The file
-  compiles and draws. The CLI never calls the quiet-versus-loud
-  comparison (`run_audio_reaction`). A passing `--verify` therefore does
-  not prove that the shader reacts to sound. A shader whose manifest does
-  not declare movement can pass without moving at all.
+  For a sound shader, a passing `--verify` does not prove that the shader
+  reacts to sound. See [`--verify`](cli.md#--verify).
+  A shader whose manifest does not declare movement can pass without
+  moving at all.
 
 A passing render shows that the file works with the synthetic inputs from
 the render pipeline. It shows that the file draws something that moves
@@ -268,7 +262,7 @@ The 11th decline is a fixture. It is not a corpus source.
 Run the commands from the development repo root. The first command counts
 the sources. The second command runs the census. The census uses the
 full API. It covers suitability, convert and validate. It does not
-render. An `internal-error` rejection counts as an error:
+render. An `internal-error` report counts as an error:
 
 ```sh
 $ ../vs2convert/.venv/bin/python vs2_convert/tests/count_corpus.py

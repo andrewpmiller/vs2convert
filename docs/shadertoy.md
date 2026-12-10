@@ -5,7 +5,7 @@ state how many passes the shader has. It does not state which pass
 writes the screen. It does not state the binding for each `iChannel`.
 That information lives on the Shadertoy page.
 
-`vs2convert` therefore converts the body, and tells you when the result rests
+`vs2convert` therefore converts the body, and tells you when the conversion rests
 on a guess. You can remove the guess by supplying the channel data.
 
 ## Save two files
@@ -86,7 +86,7 @@ slot can hold many things, and only the shader page says which.
 | no sidecar, or the channel is absent from it | Converts, marked **UNVERIFIED**; `--strict` exits 5 |
 | declared with no `sampler` | Converts, marked **UNVERIFIED** |
 | `buffer`, `cube`, `cubemap`, `keyboard` | **Declined**: `shadertoy-unrepresentable-channel` |
-| `audio` | Converts when the body reads the channel and a slot is free for `react`. The shader reads `fftTex` through an emitted `stAudioTex`. The manifest carries a `react` knob with default 1.0. That knob scales the read to silence at 0. The spectrum row is real. The waveform row is a labelled stand-in. No companion file is written |
+| `audio` | Converts when the body reads the channel in a covered sample shape and a slot is free for `react`. The shader reads `fftTex` through an emitted `stAudioTex`. The manifest carries a `react` knob with default 1.0. That knob scales the read to silence at 0. The spectrum row is real. The waveform row is a labelled stand-in. No companion file is written |
 
 Two rules hold regardless of the sidecar:
 

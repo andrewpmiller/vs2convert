@@ -126,7 +126,7 @@ Work these in order; each is a likely cause, not a certainty:
 ## "The knobs do nothing"
 
 A knob whose parameter is unread is **dropped**. The converter prints a
-terminal note. The note reads `param 'ghost' dropped: not referenced in
+terminal warning. It reads `param 'ghost' dropped: not referenced in
 the shader body (dead knob)`. VS 2 never draws a knob that changes
 nothing. See [Dead parameters](conversion-rules.md#dead-parameters). A
 `--force` run past a forceable gate can emit the minimal fallback body.
@@ -134,7 +134,7 @@ The knobs you expect were never wired into a real body. **Do.** Read the
 notes under the verdict line of the run. If the terminal said the
 parameter was dropped, make the body read it and reconvert. If the run
 was forced, look for `FORCED past a hard conversion gate` in the notes.
-Treat the output as a starting point. It is not a working shader. Fix
+Treat the converted shader as a starting point. It is not a working shader. Fix
 the gate cause. Reconvert without `--force`.
 
 ## "My sound shader does not react in VS 2"
@@ -212,7 +212,7 @@ stand-in. The `audio:` notes name it. The file comments name it. The
 tool omits the marker by design. Do not search the file for a marker
 that is absent by design. **Do.** Compare the converted file against the
 original in VS 2 side by side. Check the file for a `// UNVERIFIED:`
-line after the manifest. Check the terminal notes for baked, dropped or
+line after the manifest. Check the terminal warnings for baked, dropped or
 approximated items. Fix the source or the metadata. Reconvert.
 
 ## "Exit 2" / render verification unavailable

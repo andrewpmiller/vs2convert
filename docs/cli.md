@@ -74,7 +74,7 @@ note: FORCED past a hard conversion gate: the output is very likely
       as a working shader.
 ```
 
-**What it costs.** The output is a starting point, not a working shader.
+**What it costs.** The converted shader is a starting point, not a working shader.
 Some forced conversions come out as a minimal fallback body. A forced
 conversion still has to pass VS 2's structural validation. `--force`
 does not override the validator. A forced result that fails validation
@@ -102,7 +102,7 @@ In particular, `--force` overrides neither audio decline. It does not get
 past an unsupported audio sample shape, and it does not get past a declared
 sound channel that has no free slot for its `react` knob. Both still exit
 1 with `--force`. And a `--force` run that trips a forceable gate still
-refuses when the source has no entry point.
+declines when the source has no entry point.
 
 Why each gate exists is covered in [What converts](what-converts.md).
 
@@ -191,8 +191,9 @@ the render measurements. It does not stop at `validated`.
 A warning block means the file was written. One part of the mapping is a
 best guess. The usual case is a single Shadertoy channel with no metadata
 saying what it holds, assumed to be a plain image. The written file
-carries an `// UNVERIFIED:` line saying so. Check the result against the
-original, or add metadata to settle it.
+carries an `// UNVERIFIED:` line saying so ([The `UNVERIFIED`
+marker](conversion-rules.md#the-unverified-marker)). Check the converted
+shader against the original, or add metadata to settle it.
 
 Lines beginning `note:` explain what the converter did along the way:
 inputs baked at their source defaults, dead parameters dropped, defaults
@@ -233,7 +234,7 @@ The stage in the decline line decides the code. `suitability/...` exits 3.
 | 4 | The output could not be written, for example an output path that is the input file, or a folder that does not exist. Nothing written. | `vs2convert ok.fs ok.fs` |
 | 5 | `--strict`, and the conversion was unverified. Writes nothing. | `vs2convert --strict ch.shadertoy` |
 
-Exit 3 is the suitability stage only. A convert-stage rejection never
+Exit 3 is the suitability stage only. A convert-stage decline never
 exits 3, which is why the same gate can carry two codes. The
 seven-parameter budget is the case to watch:
 
