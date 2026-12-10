@@ -82,15 +82,15 @@ shader recovers real magnitudes inside its body.
 
 Two kinds of output deserve attention:
 
-- `UNVERIFIED` means the file was written and one part of the mapping is a
-  best guess. The usual case is a Shadertoy channel with no metadata saying
-  what it holds. VS 2 binds that channel to its image input. That is right
+- An `unverified` warning means the file was written and one part of the
+  mapping is a best guess. The usual case is a Shadertoy channel with no
+  metadata saying what it holds. VS 2 binds that channel to its image input. That is right
   for a picture and wrong for a buffer or video. Check the result in VS 2
   before trusting it. Add metadata to settle it.
 - A decline means nothing was written. The message says why and what to do
   next. See [When a conversion stops](#when-a-conversion-stops).
 
-For scripts and batch runs, `--strict` fails `UNVERIFIED` results with exit
+For scripts and batch runs, `--strict` fails `unverified` results with exit
 5 and writes nothing.
 
 Use `--verify` when you want machine evidence before opening VS 2. It
@@ -141,7 +141,7 @@ the highs. The converted knobs are the visual controls the Matrix drives.
 | `--verify` | Converts, renders headlessly, prints mean / spread / alpha / motion | You want evidence it compiles and moves before opening VS 2 |
 | `--dry-run` | Prints the converted shader; verdict goes to stderr | You want to read or diff the result without writing a file |
 | `--force` | Converts past soft capability gates, with a loud warning | You know the gate is wrong for this source and accept the risk |
-| `--strict` | Fails the run with exit 5 and writes nothing when the result is only `UNVERIFIED` | Scripts and batch jobs that should only accept settled conversions |
+| `--strict` | Fails the run with exit 5 and writes nothing when the result carries an `unverified` warning | Scripts and batch jobs that should only accept settled conversions |
 | `--meta FILE` | Supplies Shadertoy pass/channel metadata | A Shadertoy channel needs declaring, texture, sound, or otherwise |
 | `-v`, `--verbose` | Shows every step and the full text of each note | A note was cut short and you need the whole story |
 
@@ -149,9 +149,9 @@ the highs. The converted knobs are the visual controls the Matrix drives.
 image/channel input, Shadertoy sources over seven knobs, and files with no
 `mainImage()`/`main()`.
 
-Shadertoy metadata is also picked up, in this order, from
-`<stem>.stmeta.json` beside the source, a lone `*.stmeta.json` in the same
-folder, or an inline block. Details are in
+`--meta FILE` takes precedence. Without it, the tool uses, in this order, a
+`<stem>.stmeta.json` sidecar beside the source, a lone `*.stmeta.json` in
+the same folder, or an inline block. Details are in
 [docs/shadertoy.md](https://github.com/andrewpmiller/vs2convert/blob/main/docs/shadertoy.md).
 Metadata only affects Shadertoy-style sources; ISF and GLSLSandbox sources
 ignore it.
