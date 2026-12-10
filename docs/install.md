@@ -2,37 +2,13 @@
 
 *Part of the [vs2convert](../README.md) documentation.*
 
-Pick the pipx or uv route and you get a permanent `vs2convert` command
+Pick the uv or pipx route and you get a permanent `vs2convert` command
 on your `PATH`. The rest covers one-off runs, existing pip setups, and
 virtual environments. Try the routes in this order.
 
-## pipx (recommended)
+## uv (recommended)
 
-`pipx` puts one isolated command on your `PATH`, with nothing to maintain:
-no virtual environment to create yourself, and no packages landing in your
-system Python. Two steps, once `pipx` itself is on your machine:
-
-```sh
-pipx install vs2convert
-vs2convert my-shader.fs
-```
-
-pipx needs a recent Python to build that isolated environment.
-`vs2convert` requires Python 3.10 or newer (`requires-python >= 3.10`).
-That floor surprises people. A stock Mac ships `/usr/bin/python3` at
-3.9.6. That version sits below the floor. A fresh Windows install ships
-no Python at all. This page offers no "use your system Python" route.
-If the only Python you have sits below the floor, skip to the uv route
-below. The uv route brings its own Python. The floor stops mattering
-there.
-
-If your shell cannot find `vs2convert` after installing, run
-`pipx ensurepath` to put the directory pipx installs commands into on
-your `PATH`, then open a new terminal.
-
-## uv alternative
-
-If you already use uv, it gives you the same permanent command:
+uv puts one permanent `vs2convert` command on your `PATH`:
 
 ```sh
 uv tool install vs2convert
@@ -40,8 +16,9 @@ vs2convert my-shader.fs
 ```
 
 uv helps where Python is the problem, because it downloads and manages
-its own Python. The floor above stops mattering. You never install Python
-by hand.
+its own Python. `vs2convert` requires Python 3.10 or newer
+(`requires-python >= 3.10`). uv brings a Python that meets that floor.
+You never install Python by hand.
 
 If you do not have uv yet, install it with the installer for your
 system. On macOS and Linux:
@@ -68,6 +45,30 @@ otherwise. Check yours with `uv tool dir --bin`. If the shell cannot
 find `vs2convert`,
 run `uv tool update-shell` to add that directory to your `PATH`, then
 open a new terminal.
+
+## pipx
+
+`pipx` puts one isolated command on your `PATH`, with nothing to maintain:
+no virtual environment to create yourself, and no packages landing in your
+system Python. Two steps, once `pipx` itself is on your machine:
+
+```sh
+pipx install vs2convert
+vs2convert my-shader.fs
+```
+
+pipx needs a recent Python to build that isolated environment.
+`vs2convert` requires Python 3.10 or newer (`requires-python >= 3.10`).
+That floor surprises people. A stock Mac ships `/usr/bin/python3` at
+3.9.6. That version sits below the floor. A fresh Windows install ships
+no Python at all. This page offers no "use your system Python" route.
+If the only Python you have sits below the floor, use the uv route
+above instead. It brings its own Python, so the floor stops mattering
+there.
+
+If your shell cannot find `vs2convert` after installing, run
+`pipx ensurepath` to put the directory pipx installs commands into on
+your `PATH`, then open a new terminal.
 
 ## Run once without installing
 
@@ -108,8 +109,8 @@ GPU. It needs `moderngl`, NumPy and Pillow. It needs a working GL driver
 on the machine. Add the `render` extra to whichever install you chose:
 
 ```sh
-pipx install "vs2convert[render]"                       # pipx
 uv tool install "vs2convert[render]"                    # uv
+pipx install "vs2convert[render]"                       # pipx
 uvx --from 'vs2convert[render]' vs2convert my-shader.fs --verify
 pip install "vs2convert[render]"                        # pip
 ```
@@ -132,10 +133,10 @@ convert.
 One line each, for the two persistent routes:
 
 ```sh
-pipx upgrade vs2convert
-pipx uninstall vs2convert
 uv tool upgrade vs2convert
 uv tool uninstall vs2convert
+pipx upgrade vs2convert
+pipx uninstall vs2convert
 ```
 
 ## From a checkout

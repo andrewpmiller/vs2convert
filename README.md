@@ -19,13 +19,13 @@ The converter works out what VS 2 can express. It rewrites the code to match. It
 For a persistent install, use one of these. You only need one:
 
 ```sh
-pipx install vs2convert
+uv tool install vs2convert
 ```
 
 or
 
 ```sh
-uv tool install vs2convert
+pipx install vs2convert
 ```
 
 Run it once without installing anything instead:
