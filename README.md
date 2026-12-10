@@ -16,12 +16,19 @@ The converter works out what VS 2 can express. It rewrites the code to match. It
 
 ## Install
 
+For a persistent install, use one of these. You only need one:
+
 ```sh
 pipx install vs2convert
+```
+
+or
+
+```sh
 uv tool install vs2convert
 ```
 
-The first is the persistent install. You can run it once without installing it:
+Run it once without installing anything instead:
 
 ```sh
 uvx vs2convert my-shader.fs
@@ -38,18 +45,6 @@ That writes `my-shader.frag` beside the input. Give an output path when you want
 ```sh
 vs2convert my-shader.fs path/to/output.frag
 ```
-
-## Shaders that read sound
-
-If your Shadertoy shader reads a sound channel, declare that channel as audio in its pass metadata. Then convert the shader:
-
-```sh
-vs2convert my-shader.fs --meta pass.json
-```
-
-It reads VS 2's real spectrum through `fftTex`. It adds a `react` knob set to full. It builds the waveform row from the spectrum level as a labelled stand-in because VS 2 supplies no waveform. Check that part by eye in VS 2.
-
-Two cases cause a decline. The source uses all seven knobs and leaves no room for `react`. The converter also declines a sound channel read in a shape it does not handle. The message names the problem in each case. Free a knob or convert that shader by hand. `--force` overrides neither decline.
 
 ## When it declines
 
