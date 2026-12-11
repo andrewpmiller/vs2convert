@@ -6,6 +6,10 @@ Turn a Shadertoy, ISF, or GLSLSandbox shader into a `.frag` file for VS 2.
 
 *This is a real conversion that succeeded. The converted file sits beside the input. The first line lists the knobs.*
 
+![polyhedral playing in VS 2](https://raw.githubusercontent.com/andrewpmiller/vs2convert/main/docs/assets/VS2-UI-detail.png)
+
+*Detail of `polyhedral` playing in VS 2, converted from its ISF source — after VS 2's own `speed` knob, the source's knobs arrive as `morph_strength`, `color_pulse`, `grid_tiling`.*
+
 The converter works out what VS 2 can express. It rewrites the code to match. It names the parts it cannot express instead of converting them. It keeps the source knobs as VS 2 knobs. You load the converted shader in VS 2 and turn the same knobs.
 
 ## Install
