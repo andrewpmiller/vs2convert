@@ -618,6 +618,28 @@ class RealShadertoyGlitchTests(unittest.TestCase):
                        'PlainGLSL', 'p')['frag']
         self.assertNotIn('1.0 -', frag)
 
+    def test_vec4_float_splat_output_rewrites_to_vec3_splat(self):
+        """vec4(amt) with a scalar argument must not become a swizzle on a
+        float. Ticket 13 final-check defect: the rewrite emitted
+        ((0 + amt * (1 - 0))).rgb, which fails to compile."""
+        src = ('/*{"DESCRIPTION":"p","INPUTS":'
+               '[{"NAME":"amt","TYPE":"float","DEFAULT":0.5}]}*/\n'
+               'void main(){ gl_FragColor = vec4(amt); }\n')
+        frag = convert(src, 'ISF', 'splat')['frag']
+        self.assertIn('vec3((0 + amt * (1 - 0)))', frag)
+        self.assertNotIn('(0 + amt * (1 - 0))).rgb', frag)
+
+    def test_vec4_vec3_output_image_alpha_is_one(self):
+        """vec4(vec3) on the image path: alpha is the constructor's implicit
+        1.0, not (vec3).a, which does not compile."""
+        src = ('void mainImage(out vec4 fragColor, in vec2 fragCoord){'
+               ' vec2 uv = fragCoord / iResolution.xy;'
+               ' vec3 c = texture(iChannel0, uv).rgb;'
+               ' fragColor = vec4(c); }')
+        frag = convert(src, 'Shadertoy', 'v3')['frag']
+        self.assertIn('vec3 vs2Final = c;', frag)
+        self.assertIn('1.0 * alpha', frag)
+
     def test_sample_survives_extra_bias_argument(self):
         """Shadertoy allows a third bias arg on texture(); it must be kept."""
         src = ('void mainImage(out vec4 f, in vec2 c){'

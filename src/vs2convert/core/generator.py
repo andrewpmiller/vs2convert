@@ -314,6 +314,28 @@ def _rewrite_output(source: str) -> str:
     # not vec3(v2, g, b) - the old code emitted four components and produced
     # GLSL that did not compile (found 2026-10-20: fragColor = vec4(uv, .5, 1)).
     vec2_names = set(re.findall(r'\bvec2\s+([A-Za-z_]\w*)', source))
+    vec3_names = set(re.findall(r'\bvec3\s+([A-Za-z_]\w*)', source))
+    float_names = set(re.findall(r'\bfloat\s+([A-Za-z_]\w*)', source))
+
+    def _arg_kind(text):
+        # Type of a one-argument vec4(...) by shape/declaration. The old code
+        # assumed vec4 and emitted (arg).rgb / (arg).a unconditionally: a
+        # scalar splat vec4(amt) became a swizzle on a float, and vec4(vec3)
+        # took .a of a vec3. Both fail to compile (ticket 13 final checks).
+        t = text.strip()
+        if t.startswith('vec4('):
+            return 'vec4'
+        if t.startswith('vec3(') or t in vec3_names or \
+                re.search(r'\.(?:rgb|bgr)$', t):
+            return 'vec3'
+        if t.startswith('vec2(') or t in vec2_names:
+            return 'vec2'
+        if re.fullmatch(r'[+-]?(\d+\.\d*|\.\d+|\d+)', t) or \
+                t in float_names or (t.startswith('(') and 'vec' not in t):
+            return 'scalar'
+        return 'vec4'  # unknown shape: keep the previous assumption
+
+    kind1 = _arg_kind(args[0]) if len(args) == 1 else None
 
     def is_vec2(text):
         return (text.startswith('vec2(') or text in vec2_names
@@ -326,7 +348,14 @@ def _rewrite_output(source: str) -> str:
     elif len(args) == 2 and not is_vec2(args[0]):
         expr = args[0]
     elif len(args) == 1:
-        expr = f"({args[0]}).rgb"
+        if kind1 == 'scalar':
+            expr = f"vec3({args[0]})"  # vec4(scalar) splats; vec3(scalar) too
+        elif kind1 == 'vec3':
+            expr = args[0]
+        elif kind1 == 'vec2':
+            expr = f"vec3({args[0]}, 0.0)"  # vec4(vec2) pads with 0.0, 0.0
+        else:
+            expr = f"({args[0]}).rgb"
     else:
         return source  # ambiguous shape; leave it rather than corrupt it
     end = close_idx + 1
@@ -366,7 +395,14 @@ def _rewrite_output(source: str) -> str:
         elif len(args) == 2:
             alpha_expr = args[1]
         elif len(args) == 1:
-            alpha_expr = "(%s).a" % args[0]
+            if kind1 == 'scalar':
+                alpha_expr = args[0]
+            elif kind1 == 'vec3':
+                alpha_expr = '1.0'  # vec4(vec3) fills alpha with 1.0
+            elif kind1 == 'vec2':
+                alpha_expr = '0.0'
+            else:
+                alpha_expr = "(%s).a" % args[0]
         else:
             return source  # ambiguous shape; leave it rather than guess
         replacement = ("{\n"
