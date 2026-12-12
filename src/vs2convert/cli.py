@@ -43,9 +43,9 @@ def main():
 Pass metadata:
   --meta FILE                     explicit JSON file
   <stem>.stmeta.json beside the source (or a lone *.stmeta.json in its dir)
-  an inline /*{...}*/ JSON block at the top of the source
-  Precedence: --meta, then sidecar, then inline. Only Shadertoy-style
-  sources consult it.
+  an inline /*{...}*/ JSON block (the first comment block in the source)
+  Precedence: --meta, then sidecar, then inline. Only Shadertoy and
+  PlainGLSL sources consult it; ISF and GLSLSandbox ignore it.
 
 Examples:
   vs2convert shader.fs                    # writes shader.frag beside it
