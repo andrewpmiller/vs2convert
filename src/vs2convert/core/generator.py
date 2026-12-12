@@ -547,59 +547,6 @@ def _rewrite_audio_samples(body: str) -> str:
     return ''.join(out)
 
 
-def _flip_image_sample_v(body: str) -> str:
-    """`texture(iChannel0, uv)` -> `texture(imageTex, vec2(uv.x, 1.0 - uv.y))`.
-
-    Single left-to-right pass, depth-aware, so nested calls and extra
-    arguments (Shadertoy allows a bias third arg) survive intact.
-    """
-    out = []
-    i = 0
-    n = len(body)
-    while i < n:
-        m = re.compile(r'\btexture\s*\(\s*iChannel[0-3]\b').search(body, i)
-        if not m:
-            out.append(body[i:])
-            break
-        out.append(body[i:m.start()])
-        open_idx = body.index('(', m.start())
-        depth, close_idx = 0, None
-        for j in range(open_idx, n):
-            if body[j] == '(':
-                depth += 1
-            elif body[j] == ')':
-                depth -= 1
-                if depth == 0:
-                    close_idx = j
-                    break
-        if close_idx is None:
-            out.append(body[m.start():])
-            break
-        inner = body[open_idx + 1:close_idx]
-        args, cur, d = [], '', 0
-        for ch in inner:
-            if ch == '(':
-                d += 1
-            elif ch == ')':
-                d -= 1
-            if ch == ',' and d == 0:
-                args.append(cur)
-                cur = ''
-            else:
-                cur += ch
-        args.append(cur)
-        # args[0] is the SAMPLER (iChannel0); the uv is args[1]. Taking
-        # args[0] produced texture(imageTex, vec2((imageTex).x, ...)).
-        uv = args[1].strip() if len(args) > 1 and args[1].strip() else 'texCoord'
-        rest = ', '.join(a.strip() for a in args[2:])
-        new_inner = 'imageTex, vec2((%s).x, 1.0 - (%s).y)' % (uv, uv)
-        if rest:
-            new_inner += ', ' + rest
-        out.append('texture(' + new_inner + ')')
-        i = close_idx + 1
-    return ''.join(out)
-
-
 def _build_manifest(params: list, shader_name: str) -> tuple:
     """params: [{'name': ..., 'default': ...}] already sanitized and clamped.
 
@@ -772,21 +719,15 @@ def _convert_shadertoy(source: str, report: dict, meta: dict = None) -> tuple:
                 "iChannelResolution/iChannelTime referenced: these describe "
                 "the bound slot and have no VS-2 equivalent. Any scaling or "
                 "sync built on them is not preserved.")
-        # Y ORIENTATION. Shadertoy and VS-2 disagree about which way image V
-        # runs, so a Shadertoy image shader converted verbatim renders its
-        # image upside down in VS-2. Established empirically by the author
-        # running a real Shadertoy glitch in VS-2 (2026-09-25) - NOT by a spec
-        # line: the skill docs document no flip rule, and
-        # factory-references/VS2-image-input/ are VS-2-native so they carry no
-        # flip either. Do not add a second flip if this ever looks wrong.
-        #
-        # Flipped at the sample site, not at the uv assignment: a converted
-        # shader typically reuses one uv for procedural work too, and
-        # flipping it at the declaration would invert that as well. An audio
-        # channel is not an image: stAudioTex already consumes the uv, and
-        # neither the flip nor the imageTex rename may run on it.
+        # Y ORIENTATION. No V flip at the sample site. A flip was added
+        # 2026-09-25 on one VS-2 glitch observation; the ticket-13 owner
+        # hold (2026-12-12) loaded a direct-sample conversion in VS 2 and
+        # it displayed upside down WITH the flip, so the flip was removed
+        # (see test_image_sample_v_is_not_flipped_for_vs2). VS-2-native
+        # factory image shaders carry no flip either. An audio channel is
+        # not an image: stAudioTex already consumes the uv, and the
+        # imageTex rename may not run on it.
         if _status != 'audio':
-            body = _flip_image_sample_v(body)
             body = re.sub(r'\biChannel[0-3]\b', 'imageTex', body)
         body = re.sub(r'\biChannelResolution\b', 'imageResolution', body)
         body = re.sub(r'\biChannelTime\b', 'time', body)

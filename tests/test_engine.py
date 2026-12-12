@@ -597,22 +597,19 @@ class RealShadertoyGlitchTests(unittest.TestCase):
             ' f = vec4(m, m, m, 1.0); }', 'Shadertoy', 'p')['frag']
         self.assertIn('(x * resolution.x) / 100.0', scaled)
 
-    def test_image_sample_v_is_flipped_for_vs2(self):
-        """Shadertoy and VS-2 disagree about which way image V runs.
+    def test_image_sample_v_is_not_flipped_for_vs2(self):
+        """The image sample keeps the source V. No flip at the sample site.
 
-        Established EMPIRICALLY: the author ran a real Shadertoy glitch in
-        VS-2 (2026-09-25) and the image came out upside down. The skill docs
-        document no flip rule, and the factory-references image shaders are
-        VS-2-native so they carry no flip either - there is no citation for
-        this, only the observed behaviour. Recorded as such deliberately.
-
-        The flip belongs at the SAMPLE, not at the uv assignment: converted
-        shaders reuse one uv for procedural work, and flipping it at the
-        declaration would invert that too.
+        Supersedes the 2026-09-25 flip (test_image_sample_v_is_flipped_for_vs2):
+        that claim rested on one VS-2 glitch run. The ticket-13 owner hold
+        (2026-12-12) loaded plain.frag - a direct texture(iChannel0, uv)
+        sample, this fixture's shape - in VS 2 and it displayed upside down
+        WITH the flip. Direct sample now renames to imageTex with the uv
+        expression untouched; procedural uv was never flipped either.
         """
         frag = convert(GLITCH, 'Shadertoy', 'glitch')['frag']
-        self.assertIn('1.0 - (', frag, 'image sample V is not flipped')
-        self.assertRegex(frag, r'texture\(\s*imageTex\s*,\s*vec2\(')
+        self.assertNotIn('1.0 - (', frag, 'image sample V must not be flipped')
+        self.assertRegex(frag, r'texture\(\s*imageTex\s*,\s*uv\s*\)')
 
     def test_procedural_uv_is_not_flipped(self):
         """Counterpart: a shader with no image sampling must be untouched, or
@@ -627,7 +624,7 @@ class RealShadertoyGlitchTests(unittest.TestCase):
                ' f = texture(iChannel0, c / iResolution.xy, -10.0); }')
         frag = convert(src, 'Shadertoy', 'p')['frag']
         self.assertIn('-10.0', frag)
-        self.assertIn('1.0 - (', frag)
+        self.assertNotIn('1.0 - (', frag, 'image sample V must not be flipped')
 
     def test_image_input_uses_image_alpha_not_colored_pixels(self):
         """An image-sampling shader must take alpha from the IMAGE.
