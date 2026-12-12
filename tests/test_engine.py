@@ -824,6 +824,45 @@ void main() {
             convert(self.ISF_WITH_MAINIMAGE, 'ISF', 'both')
         self.assertEqual(ctx.exception.gate, 'missing-entry-point')
 
+    def test_commented_mainimage_only_is_declined(self):
+        """Ticket 14: a mainImage() that exists only inside a comment must
+        not satisfy entry-point detection. The run used to write a
+        'validated' file with no real entry point."""
+        src = ('// void mainImage(out vec4 fragColor, in vec2 fragCoord)'
+               '{ fragColor = vec4(1.0); }\n'
+               'void helper(out vec4 fragColor, in vec2 fragCoord)'
+               '{ fragColor = vec4(1.0); }\n')
+        with self.assertRaises(ConversionError) as ctx:
+            convert(src, 'Shadertoy', 'commented')
+        self.assertEqual(ctx.exception.gate, 'missing-entry-point')
+
+    def test_commented_signature_before_real_mainimage(self):
+        """A commented-out signature ahead of the real mainImage must not be
+        the one inlined: the real signature is renamed to main()."""
+        src = ('// void mainImage(out vec4 fragColor, in vec2 fragCoord)'
+               ' { fragColor = vec4(0.0); }\n'
+               'void mainImage(out vec4 fragColor, in vec2 fragCoord)'
+               ' { fragColor = vec4(1.0); }\n')
+        frag = convert(src, 'Shadertoy', 'commented-before-real')['frag']
+        self.assertRegex(frag, r'(?m)^void main\(void\)')
+        self.assertNotIn('// void main(void){ {', frag)
+
+    def test_glslsandbox_commented_main_only_is_declined(self):
+        src = ('// void main(){ gl_FragColor = vec4(1.0); }\n'
+               'uniform float zoom;\nvoid helper(){}\n')
+        with self.assertRaises(ConversionError) as ctx:
+            convert(src, 'GLSLSandbox', 'commented')
+        self.assertEqual(ctx.exception.gate, 'missing-entry-point')
+
+    def test_isf_commented_main_only_is_declined(self):
+        src = ('/*{"DESCRIPTION":"p","INPUTS":'
+               '[{"NAME":"amt","TYPE":"float","DEFAULT":0.5}]}*/\n'
+               '// void main(){ gl_FragColor = vec4(amt); }\n'
+               'void helper(){}\n')
+        with self.assertRaises(ConversionError) as ctx:
+            convert(src, 'ISF', 'commented')
+        self.assertEqual(ctx.exception.gate, 'missing-entry-point')
+
     def test_shadertoy_with_vs2_params_block_is_still_shadertoy(self):
         """Lowercase "parameters" is a VS-2-style manifest a Shadertoy .txt
         may carry. It must not make the file look like ISF."""

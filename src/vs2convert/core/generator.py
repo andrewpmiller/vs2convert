@@ -773,8 +773,12 @@ def _convert_shadertoy(source: str, report: dict, meta: dict = None) -> tuple:
 
     body = _rename_shadowed_engine_vars(body)
 
-    if re.search(r'\bmainImage\s*\(', body) and \
-            not re.search(r'\bvoid\s+main\s*\(', body):
+    # Entry-point searches run on code_only(body): a signature that exists
+    # only inside a comment must not satisfy them (ticket 14). code_only
+    # blanks comment/string chars in place, so spans align with body.
+    _entry = code_only(body)
+    if re.search(r'\bmainImage\s*\(', _entry) and \
+            not re.search(r'\bvoid\s+main\s*\(', _entry):
         # INLINE the Shadertoy entry point into main(), rather than wrapping:
         #     void mainImage(out vec4 fragColor, in vec2 fragCoord) { ... }
         #     mainImage(fragColor, gl_FragCoord.xy)
@@ -791,10 +795,11 @@ def _convert_shadertoy(source: str, report: dict, meta: dict = None) -> tuple:
         sig = re.compile(
             r'void\s+mainImage\s*\(\s*out\s+vec4\s+(\w+)\s*,'
             r'\s*in\s+vec2\s+(\w+)\s*\)\s*(\{)', re.DOTALL)
-        msig = sig.search(body)
+        msig = sig.search(_entry)
         if msig:
             out_name, in_name, brace = msig.group(1), msig.group(2), msig.group(3)
-            body = sig.sub('void main(void)' + brace, body, count=1)
+            body = (body[:msig.start()] + 'void main(void)' + brace
+                    + body[msig.end():])
             # The in-parameter is a vec2. Shadertoy passes fragCoord in PIXELS,
             # so `fragCoord / iResolution.xy` normalises it. VS-2's texCoord is
             # ALREADY a normalised 0..1 uv, so the two are not interchangeable:
@@ -834,7 +839,7 @@ def _convert_shadertoy(source: str, report: dict, meta: dict = None) -> tuple:
                 r'texCoord\.xy\s*/\s*resolution\.xy', 'texCoord', body)
         else:
             body = body.replace('fragCoord', 'texCoord')
-    elif not re.search(r'\bvoid\s+main\s*\(', body):
+    elif not re.search(r'\bvoid\s+main\s*\(', _entry):
         raise ConversionError("no mainImage() or main() entry point found",
                               gate='missing-entry-point')
 
@@ -917,7 +922,7 @@ def _convert_glslsandbox(source: str, report: dict, meta: dict = None) -> tuple:
     body = re.sub(r'\bgl_FragColor\b', 'fragColor', body)
     body = _rewrite_output(body)
     body = _ensure_precision(body)
-    if not re.search(r'\bvoid\s+main\s*\(', body):
+    if not re.search(r'\bvoid\s+main\s*\(', code_only(body)):
         raise ConversionError("no main() entry point found",
                               gate='missing-entry-point')
     body, knobs = _params_from(_raw, body, report)
@@ -1337,7 +1342,7 @@ def _convert_isf(source: str, report: dict, meta: dict = None) -> tuple:
     body = _rename_shadowed_engine_vars(body)
     body = _rewrite_output(body)
     body = _ensure_precision(body)
-    if not re.search(r'\bvoid\s+main\s*\(', body):
+    if not re.search(r'\bvoid\s+main\s*\(', code_only(body)):
         raise ConversionError("no main() entry point found",
                               gate='missing-entry-point')
     # A knob can lose its only use during the rewrites above (e.g. an alpha
