@@ -329,11 +329,13 @@ a single shape:
 No entry point at all declines with `missing-entry-point`. See [What
 converts](what-converts.md).
 
-**Known defect.** The entry-point search runs on the body with comments
-intact. Only the `--force` fallback strips comments before checking. A
-commented-out `mainImage(...)` therefore satisfies the search. The run
-writes a file reported as validated. The file contains no real entry
-point. The source's only entry point is the comment on its first line:
+**Commented-out entry points do not count.** The entry-point search
+strips comments first, in every path — the Shadertoy and PlainGLSL
+`mainImage(...)` search, the GLSLSandbox and ISF `void main()` searches,
+and the `--force` fallback alike. A signature that exists only inside a
+comment does not satisfy the search. The run declines
+`convert/missing-entry-point` at exit 1 and writes nothing. The source's
+only entry point is the comment on its first line:
 
 ```glsl
 // void mainImage(out vec4 fragColor, in vec2 fragCoord) { fragColor = vec4(1.0); }
@@ -342,17 +344,14 @@ float helper(vec2 uv) { return uv.x; }
 
 ```text
 $ vs2convert commented.shadertoy
-[ok] commented.shadertoy  ->  commented.frag
-    Shadertoy · 0 params · validated
+[X] commented.shadertoy - declined
+    convert/missing-entry-point: no mainImage() or main() entry point
+    found
+    exit 1 . nothing written
 ```
 
-```glsl
-// void main(void){ {
-    vec3 vs2Final = (1.0).rgb;
-```
-
-That is a bug to fix. It is not behaviour to rely on. Detection does not
-ignore comments here. It does ignore comments everywhere else.
+A commented-out signature ahead of a real `mainImage(...)` is ignored.
+The real signature is the one renamed to `main()`.
 
 ## Engine variables
 
