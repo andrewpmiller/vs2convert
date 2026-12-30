@@ -34,7 +34,7 @@ fields:
 |---|---|---|
 | `author` | `"VS-2 Convert"` | constant |
 | `color` | `"#ffffff"` | constant |
-| `movement` | `true` | constant |
+| `movement` | `true`, or `false` for a static ISF body that never reads `TIME` or `fftTex` | per-run |
 | `parameters` | the knob list (see below) | varies |
 | `url` | `""` (empty) | constant |
 | `uuid` | a random identifier | varies every run |

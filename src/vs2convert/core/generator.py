@@ -461,31 +461,93 @@ def _rename_shadowed_engine_vars(source: str) -> str:
     for line in lines[:-1]:
         starts.append(starts[-1] + len(line) + 1)
     type_alt = '|'.join(GLSL_TYPES)
+    decl_re = re.compile(
+        r'^(\s*)((?:const\s+|highp\s+|mediump\s+|lowp\s+)*)('
+        + type_alt + r')\s+(.*)$')
+
+    def declarator_match(line, var):
+        m = decl_re.match(line)
+        if not m:
+            return None
+        rest = m.group(4)
+        # Split declarators at top-level commas only: a comma inside a call
+        # initializer (`float d = f(p, time, ...)`) is not a declaration.
+        depth = 0
+        seg_start = 0
+        segments = []
+        for idx, ch in enumerate(rest):
+            if ch in '([{':
+                depth += 1
+            elif ch in ')]}':
+                depth -= 1
+            elif ch == ',' and depth == 0:
+                segments.append((seg_start, idx))
+                seg_start = idx + 1
+        segments.append((seg_start, len(rest)))
+        for s, e in segments:
+            seg = rest[s:e]
+            # Name part is before the declarator's own top-level `=`.
+            d, eq = 0, None
+            for idx, ch in enumerate(seg):
+                if ch in '([{':
+                    d += 1
+                elif ch in ')]}':
+                    d -= 1
+                elif ch == '=' and d == 0:
+                    eq = idx
+                    break
+            name_part = seg[:eq] if eq is not None else seg
+            vm = re.match(r'^(\s*)' + re.escape(var) + r'\b', name_part)
+            if not vm:
+                continue
+            pat = re.compile(r'^(' + re.escape(vm.group(1)) + r')'
+                             + re.escape(var) + r'\b')
+            sm = pat.match(name_part)
+            if sm:
+                return m, rest, (s, e, sm, pat), pat
+        return None
+
     for var in sorted(ENGINE_VARS):
-        decl = re.compile(
-            r'^(\s*)(' + type_alt + r')\s+' + var + r'\s*=\s*(.*)$')
-        # Rename ONLY when a real shadowing declaration exists. Renaming
-        # unconditionally would rewrite every legitimate engine reference,
-        # including the `imageTex` the iChannel rename just produced.
-        decl_lines = [i for i, l in enumerate(lines) if decl.match(l)]
+        # A declaration may omit an initializer (`vec2 resolution;`) or sit in
+        # a comma list (`vec2 R, fragCoord, m, j;`). Both shadow the engine.
+        # Only LOCAL declarations inside a block are renamed; a top-level
+        # engine-variable declaration stays for the redeclaration gate /
+        # compile gate to decline (ticket 03 rule).
+        decl_lines, scopes = [], []
+        src_code = code_only(source)
+        for i, l in enumerate(lines):
+            if not declarator_match(l, var):
+                continue
+            blk = _enclosing_block(source, starts[i])
+            if blk is None:
+                continue
+            # A field inside a struct declaration is a member, not a local
+            # shadow, and is reached through `.name`.
+            if re.search(r'\bstruct\s+\w+\s*$', src_code[:blk[0]]):
+                continue
+            decl_lines.append(i)
+            scopes.append(blk)
         if not decl_lines:
             continue
         renamed = 'src' + var[0].upper() + var[1:]
         # A shadowing declaration only shadows INSIDE its own block. Renaming
         # file-wide rewrote the engine uniform inside functions that never
         # declared the name: Jazz_Universe's `volumetricFog` reads the engine
-        # `time`, received `srcTime`, and the GLSL did not compile. A
-        # top-level declaration (no enclosing block) shadows everywhere.
-        scopes = [_enclosing_block(source, starts[i]) or (0, len(source))
-                  for i in decl_lines]
+        # `time`, received `srcTime`, and the GLSL did not compile.
         for i, line in enumerate(lines):
-            m = decl.match(line)
-            if m:
-                # Declaration: rename the declared name, keep the init as-is.
-                lines[i] = '%s%s %s = %s' % (m.group(1), m.group(2),
-                                             renamed, m.group(3))
+            match = declarator_match(line, var)
+            if match and i in decl_lines:
+                m, rest, (s, e, sm, pat), _ = match
+                seg = rest[s:e]
+                new_seg = pat.sub(
+                    lambda mm: mm.group(1) + renamed, seg, count=1)
+                # Declaration: rename the declared name only; keep any
+                # initializer (engine reference) exactly as written.
+                lines[i] = (m.group(1) + m.group(2) + m.group(3) + ' '
+                            + rest[:s] + new_seg + rest[e:])
             elif any(s <= starts[i] < e for s, e in scopes):
-                lines[i] = re.sub(r'\b' + var + r'\b', renamed, line)
+                lines[i] = re.sub(
+                    r'(?<![\w.])' + var + r'\b', renamed, line)
     return '\n'.join(lines)
 
 
@@ -587,7 +649,8 @@ def _rewrite_audio_samples(body: str) -> str:
     return ''.join(out)
 
 
-def _build_manifest(params: list, shader_name: str) -> tuple:
+def _build_manifest(params: list, shader_name: str,
+                    movement: bool = True) -> tuple:
     """params: [{'name': ..., 'default': ...}] already sanitized and clamped.
 
     Returns (header, manifest): the serialised comment written to the .frag
@@ -596,7 +659,7 @@ def _build_manifest(params: list, shader_name: str) -> tuple:
     manifest = {
         "author": "VS-2 Convert",
         "color": "#ffffff",
-        "movement": True,
+        "movement": bool(movement),
         "parameters": [
             {"default": round(float(p['default']), 4), "name": p['name']}
             for p in params[:MAX_PARAMS]
@@ -1114,6 +1177,8 @@ def _convert_isf(source: str, report: dict, meta: dict = None) -> tuple:
                 FEEDBACK_MESSAGE, gate='isf-feedback-buffer')
 
     body = _rename_isf_local_frag_color(body)
+    report['movement'] = bool(
+        re.search(r'\b(?:TIME|fftTex)\b', code_only(body)))
 
     # --- classify inputs: knob vs baked-to-default constant ---
     manifest = []
@@ -1159,8 +1224,16 @@ def _convert_isf(source: str, report: dict, meta: dict = None) -> tuple:
                 literal = 'true' if default else 'false'
             elif itype == 'long':
                 values = inp.get('VALUES', [])
-                literal = (str(values.index(default)) if default in values
-                           else '0')
+                if default in values:
+                    literal = str(values.index(default))
+                elif isinstance(default, (int, float)) and \
+                        not isinstance(default, bool):
+                    literal = (str(int(default)) if float(default).is_integer()
+                               else _fmt_num(default))
+                elif values:
+                    literal = str(values[0])
+                else:
+                    literal = '0'
             elif isinstance(default, str):
                 literal = '0'
                 report['warnings'].append(
@@ -1262,6 +1335,11 @@ def _convert_isf(source: str, report: dict, meta: dict = None) -> tuple:
                           'vec4(0.5, 0.5, 0.0, 0.0)' if mouse_is_vec4
                           else 'vec2(0.5)', body)
             report['warnings'].append("MOUSE -> static centre")
+    # Rename local declarations shadowing engine variables while the source
+    # still spells the engine values RENDERSIZE/gl_FragCoord/TIME, so a local
+    # `resolution` cannot swallow the engine resolution on the right-hand side.
+    body = _rename_shadowed_engine_vars(body)
+
     # Shadertoy helper functions take the fragment coordinate as a vec2 uv
     # parameter - `float raymarch(vec3 from, vec3 dir, vec2 fragCoord, ...)`.
     # The mainImage in-param is renamed above; these are ordinary helpers and
@@ -1271,6 +1349,10 @@ def _convert_isf(source: str, report: dict, meta: dict = None) -> tuple:
     body = re.sub(
         r'\bin\s+vec2\s+fragCoord\b', 'in vec2 texCoord', body)
     body = re.sub(r'(?<![\w.])fragCoord(?![\w])', 'texCoord', body)
+    # The fragCoord -> texCoord alias can create a local `texCoord`
+    # declaration; rename it before gl_FragCoord expands to the engine
+    # texCoord, otherwise the two collapse into one name.
+    body = _rename_shadowed_engine_vars(body)
 
     # Prose mentions, e.g. "// Replaced fragCoord and iResolution with
     # gl_FragCoord and RENDERSIZE". Not code, but leaving it makes a
@@ -1600,7 +1682,8 @@ def convert(source: str, fmt: str, shader_name: str,
             return fallback, fallback_params
 
     body, params = _build(report)
-    header, manifest = _build_manifest(params, shader_name)
+    header, manifest = _build_manifest(
+        params, shader_name, movement=report.get('movement', True))
     report['params'] = params[:MAX_PARAMS]
     report['manifest'] = manifest
     report['frag'] = header + _unverified_marker(report['warnings']) + body

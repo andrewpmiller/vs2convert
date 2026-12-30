@@ -220,6 +220,68 @@ class ScalarAccumulatorFlatteningTests(unittest.TestCase):
                             for w in report['warnings']),
                         report['warnings'])
 
+    def test_static_isf_body_declares_no_movement(self):
+        static_src = (
+            '/*{"INPUTS": [{"NAME": "Zoom", "TYPE": "float",'
+            ' "DEFAULT": 0.5, "MIN": 0.0, "MAX": 1.0}]}*/\n'
+            'void main() { gl_FragColor = vec4(vec3(Zoom), 1.0); }\n')
+        moving_src = (
+            '/*{"INPUTS": [{"NAME": "Zoom", "TYPE": "float",'
+            ' "DEFAULT": 0.5, "MIN": 0.0, "MAX": 1.0}]}*/\n'
+            'void main() { gl_FragColor = vec4(vec3(fract(TIME) * Zoom),'
+            ' 1.0); }\n')
+        static = convert(static_src, 'ISF', 'static.fs')
+        moving = convert(moving_src, 'ISF', 'moving.fs')
+        self.assertIs(static['manifest']['movement'], False)
+        self.assertIs(moving['manifest']['movement'], True)
+
+    def test_local_resolution_and_fragcoord_do_not_collide_with_engine(self):
+        src = (
+            '/*{"INPUTS": [{"NAME": "Zoom", "TYPE": "float",'
+            ' "DEFAULT": 0.5, "MIN": 0.0, "MAX": 1.0}]}*/\n'
+            'void main() {\n'
+            '    vec2 resolution;\n'
+            '    vec2 R, fragCoord, m, j;\n'
+            '    resolution = RENDERSIZE;\n'
+            '    fragCoord = gl_FragCoord.xy;\n'
+            '    vec2 uv = fragCoord / resolution;\n'
+            '    gl_FragColor = vec4(uv, Zoom, 1.0);\n'
+            '}\n')
+        report = convert(src, 'ISF', 'shadow.fs')
+        code = code_only(report['frag'])
+        self.assertIn('vec2 srcResolution;', code)
+        self.assertRegex(code, r'vec2 R,\s*srcTexCoord,\s*m,\s*j;')
+        self.assertNotRegex(code, r'resolution\s*=\s*srcResolution')
+        self.assertRegex(code, r'srcResolution\s*=\s*resolution;')
+
+    def test_long_input_without_values_bakes_its_numeric_default(self):
+        src = (
+            '/*{"INPUTS": [{"NAME": "steps", "TYPE": "long",'
+            ' "DEFAULT": 25, "MIN": 5, "MAX": 50}]}*/\n'
+            'void main() {\n'
+            '    float n = 0.0;\n'
+            '    for (int i = 0; i < int(steps); i++) { n += 0.1; }\n'
+            '    gl_FragColor = vec4(vec3(fract(n)), 1.0);\n'
+            '}\n')
+        report = convert(src, 'ISF', 'long.fs')
+        self.assertIn('int(25)', report['frag'])
+        self.assertNotIn('int(0)', report['frag'])
+
+    def test_struct_member_named_color_is_not_renamed(self):
+        src = (
+            '/*{"INPUTS": [{"NAME": "Zoom", "TYPE": "float",'
+            ' "DEFAULT": 0.5, "MIN": 0.0, "MAX": 1.0}]}*/\n'
+            'struct ColorHolder { vec3 color; };\n'
+            'void main() {\n'
+            '    ColorHolder h;\n'
+            '    h.color = vec3(Zoom);\n'
+            '    gl_FragColor = vec4(h.color, 1.0);\n'
+            '}\n')
+        report = convert(src, 'ISF', 'struct.fs')
+        self.assertIn('vec3 color;', report['frag'])
+        self.assertIn('h.color', report['frag'])
+        self.assertNotIn('h.srcColor', report['frag'])
+
     def test_negative_fixture_declines_with_feedback_gate_message(self):
         # The negative fixture keeps a classifiable timeBuffer pass and strips
         # one paramBuffer channel to a geometric decay: no partial flattening.
