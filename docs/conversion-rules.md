@@ -222,6 +222,26 @@ the file. One is the `UNVERIFIED` marker for an unchecked assumption.
 The other is the audio reader comments for the waveform stand-in.
 Neither lists a baked or dropped input. See [below](#the-unverified-marker).
 
+## Scalar accumulator buffers
+
+A tiny (at most 8×8 px) persistent float ISF `TARGET` pass is a **scalar
+accumulator buffer**. **Flattening** deletes those passes and rewrites the
+final pass so no buffer read survives:
+
+- an easing channel (`mix(previous, input, frame-delta factor)`) maps to the
+  input directly, so the knob responds at once;
+- an integration channel (`previous + rate * frame-delta`, the rate easing
+  toward a speed-style input) maps to native `time` multiplied by that
+  input's default (`time * speedDefault`), the rule-4 bake;
+- a constant channel keeps its literal.
+
+The emitted body starts with a `DEVIATIONS` block recording the dropped
+smoothing (knob response instant versus eased over roughly the inverse of the
+transition-smoothness input), the speed baked at its source default, and any
+dropped first-frame transient. Speed-style and transition-smoothness inputs
+never enter the manifest. Anything the flattener cannot classify declines
+with the existing `isf-feedback-buffer` message rather than guessing.
+
 ## Pan and aspect
 
 **Pan** is the parameters named `x` and `y` that move the image. They exist

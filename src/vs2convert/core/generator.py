@@ -26,6 +26,8 @@ import json
 import uuid as _uuid
 
 from .gates import NON_FORCEABLE
+from .flatten import (FEEDBACK_MESSAGE, FlattenDecline, classify_isf_targets,
+                      flatten_scalar_accumulators)
 from .textutil import code_only, ENGINE_VARS, UNIFORM_NAME_RE
 
 MAX_PARAMS = 7
@@ -991,11 +993,15 @@ def _convert_isf(source: str, report: dict, meta: dict = None) -> tuple:
             header_all = json.loads(m.group(1).strip())
         except (json.JSONDecodeError, ValueError):
             header_all = {}
-    if any(inp.get('TARGET') for inp in inputs) or \
-            any(p.get('TARGET') for p in header_all.get('PASSES', [])):
+    # True feedback and full-resolution intermediates still decline. Tiny
+    # persistent float TARGET passes are scalar accumulator buffers, routed to
+    # the flattener below (before the image-accessor rewrite and the body
+    # feedback-reference gate).
+    try:
+        _tiny_buffers = classify_isf_targets(header_all, inputs)
+    except FlattenDecline:
         raise ConversionError(
-            "feedback buffer (ISF TARGET input/pass): VS-2 is single-pass "
-            "with no feedback; convert it by hand", gate='isf-feedback-buffer')
+            FEEDBACK_MESSAGE, gate='isf-feedback-buffer')
     # BUNDLED image resources: a top-level "IMPORTED" dict naming files the
     # composition ships with, e.g. {"blendImage": {"PATH": "Hexagon.tiff"}}.
     # Per docs.isf.video/ref_json and the canonical Test-ImportedImage.fs.
@@ -1036,6 +1042,15 @@ def _convert_isf(source: str, report: dict, meta: dict = None) -> tuple:
 
     body = source[m.end():] if m else source
     body = _strip_uniforms(body)
+
+    _deviations = ''
+    if _tiny_buffers:
+        try:
+            body, _deviations = flatten_scalar_accumulators(
+                body, header_all, _tiny_buffers)
+        except FlattenDecline:
+            raise ConversionError(
+                FEEDBACK_MESSAGE, gate='isf-feedback-buffer')
 
     # --- classify inputs: knob vs baked-to-default constant ---
     manifest = []
@@ -1392,6 +1407,8 @@ def _convert_isf(source: str, report: dict, meta: dict = None) -> tuple:
 
     body = _rename_shadowed_engine_vars(body)
     body = _rewrite_output(body)
+    if _deviations:
+        body = _deviations + body
     body = _ensure_precision(body)
     if not re.search(r'\bvoid\s+main\s*\(', code_only(body)):
         raise ConversionError("no main() entry point found",

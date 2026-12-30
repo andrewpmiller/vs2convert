@@ -99,15 +99,28 @@ GATES = [
     ),
     Gate(
         id='isf-feedback-buffer',
-        trigger='ISF INPUTS entry with TARGET, or a PASSES entry with TARGET',
+        trigger='ISF INPUTS entry with TARGET, or a PASSES entry with TARGET '
+                'that is not a tiny (<=8x8 px) persistent float scalar '
+                'accumulator buffer',
         reason='feedback buffer (ISF TARGET input/pass): VS-2 is '
                'single-pass with no feedback; convert it by hand',
         evidence=(
             'formal-spec.md:27 ("No feedback buffers in VS-2") and :327 ("VS-2 '
             'has no feedback buffer"). Confirmed by execution: an ISF input '
-            'declaring TARGET:1 is refused.'
+            'declaring TARGET:1 is refused, and a persistent full-resolution '
+            'TARGET pass (IM-Flowers.fs) declines with this message. The gate '
+            'refinement routes tiny persistent float TARGET passes to '
+            'flattening (core/flatten.py): measured, IM-GLowHeart.fs, '
+            'IM-SWIRL-SmoothTransition.fs and IM-SnowShade1.fs convert to '
+            'single pass. A channel the flattener cannot classify '
+            '(negative-unclassifiable.fs) declines with the same message.'
         ),
-        allows='An ISF shader with a PASSES array but no TARGET converts.',
+        allows=(
+            'An ISF shader with a PASSES array but no TARGET converts. A tiny '
+            '(<=8x8 px) persistent float TARGET pass is a scalar accumulator '
+            'buffer: its easing and integration channels are flattened into '
+            'the final pass, and anything unclassifiable still declines.'
+        ),
         module='core/generator.py',
     ),
     Gate(

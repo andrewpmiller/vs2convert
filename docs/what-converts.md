@@ -115,6 +115,27 @@ source parameters plus a sound channel decline at the convert stage
 (exit 1). The case declines for want of a `react` slot. The count itself
 passed suitability.
 
+## Scalar accumulator buffers
+
+A tiny (at most 8×8 px) persistent float ISF `TARGET` pass is a **scalar
+accumulator buffer**, not true feedback. **Flattening** deletes those passes
+and maps every channel into the final pass:
+
+- an easing channel (`mix(previous, knob, frame-delta factor)`) becomes the
+  knob input directly;
+- an integration channel (`previous + rate * frame-delta`, with the rate
+  easing toward a speed-style input) becomes native `time` multiplied by that
+  input's default, which the rule-4 bake fixes (`time * speedDefault`);
+- a constant channel stays that constant.
+
+Each flattened conversion carries a `DEVIATIONS` block recording the dropped
+smoothing, the baked speed default, and any dropped first-frame transient.
+Speed-style and transition-smoothness inputs never enter the manifest. If any
+channel cannot be classified with certainty, the whole conversion declines
+with `isf-feedback-buffer`; there is no partial flattening. Persistent
+full-resolution TARGET passes and non-persistent full-resolution
+intermediates still decline.
+
 ## The 17 gates
 
 There are 17 gates. Eight cannot be overridden by `--force` at all. The
@@ -128,7 +149,7 @@ declines. See [the command line](cli.md#--force) for the flag itself.
 | Gate | What triggers it | `--force`? | What to do instead |
 |---|---|---|---|
 | `hlsl-milkdrop` (suitability, exit 3) | HLSL/MilkDrop tokens in code: `frac(`, `lerp(`, `texture2D(`/`tex2D(`, `SV_Target`, `Texture2D`, `technique*`, or a `floatN`/`halfN main(` entry point | **No** | Rewrite as GLSL, or convert by hand. MilkDrop also needs multi-pass rendering. VS 2 cannot express it. |
-| `isf-feedback-buffer` (convert, exit 1) | ISF `INPUTS` entry with `TARGET`, or a `PASSES` entry with `TARGET` | Yes | Rewrite as a single pass with no feedback buffer, or convert by hand. `--force` writes a fallback starting point that is very likely broken. |
+| `isf-feedback-buffer` (convert, exit 1) | ISF `INPUTS` entry with `TARGET`, or a `PASSES` entry with `TARGET` that is not a tiny (≤8×8 px) persistent float **scalar accumulator buffer** | Yes | Rewrite as a single pass with no feedback buffer, or convert by hand. A tiny persistent float TARGET pass is flattened instead (see [Scalar accumulator buffers](#scalar-accumulator-buffers)); anything the flattener cannot classify declines here. `--force` writes a fallback starting point that is very likely broken. |
 | `isf-imported-resources` (convert, exit 1) | A top-level `IMPORTED` dict in the ISF JSON (bundled image files) that the body samples | Yes | Supply the image as an ordinary host image input instead, or convert by hand. `--force` writes a fallback starting point. |
 | `glsl-texture2d` (suitability, ISF-labelled, exit 3) | A `texture2D()` or `tex2D()` call in an ISF source | **No** | Replace the call with `texture(imageTex, uv)` in the source, then convert; or convert by hand. See the known-limits section below. The tool is narrow here. |
 | `shadertoy-multi-channel` (suitability, exit 3) | Two or more distinct `iChannelN` reads in one body | **No** | Reduce the body to one channel (merge or bake the others by hand), or convert by hand. The channels will not be collapsed onto `imageTex` for you. |
