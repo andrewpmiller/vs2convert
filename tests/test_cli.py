@@ -188,11 +188,11 @@ class FlagTests(unittest.TestCase):
             f.write('vec2 resolution;\n'
                     'void main(){ fragColor = vec4(resolution, 0.0, 1.0); }')
         r = run(['redecl.fs', '--force'], self.dir)
-        # The suitability decline is overridden; the resulting body still
-        # fails the structural validator, so nothing is written.
+        # The suitability decline is overridden; the forced body still
+        # redeclares an engine variable and the compile gate declines it.
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertNotIn('suitability/engine-var-redeclaration', r.stdout)
-        self.assertIn('structural-validation', r.stdout)
+        self.assertIn('glsl-compile', r.stdout)
         self.assertFalse(os.path.exists(os.path.join(self.dir, 'redecl.frag')))
 
     def test_force_does_not_collapse_distinct_channels(self):
@@ -412,7 +412,7 @@ class CliInnerPathTests(unittest.TestCase):
         src = self._write(
             'spd.shadertoy',
             '/*{"parameters": [{"name": "speed", "default": 0.5}]}*/'
-            'void mainImage(out vec4 f, in vec2 c){ f = vec4(c, 1.0); }')
+            'void mainImage(out vec4 f, in vec2 c){ f = vec4(c, 0.0, 1.0); }')
         code, out = self._run(['-v', src])
         self.assertEqual(code, 0, out)
         self.assertIn('may be a custom speed parameter', out)

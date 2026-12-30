@@ -85,7 +85,7 @@ still declines.
 **Reach for it when** you know the gate is wrong for this source and accept
 the risk, or you want that starting point for a manual conversion.
 
-`--force` cannot override eight gates:
+`--force` cannot override nine gates:
 
 - an HLSL or MilkDrop source (`hlsl-milkdrop`)
 - an ISF source calling `texture2D()` or `tex2D()` (`glsl-texture2d`)
@@ -99,6 +99,7 @@ the risk, or you want that starting point for a manual conversion.
   [Exit codes](#exit-codes))
 - no entry point. The source has no `mainImage()` or `main()`
   (`missing-entry-point`)
+- emitted GLSL that does not compile (`glsl-compile`)
 
 In particular, `--force` overrides neither audio decline. It does not get
 past an unsupported audio sample shape, and it does not get past a declared

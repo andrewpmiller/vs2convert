@@ -58,7 +58,7 @@ ALLOWED_CASES = {
         ' "MIN": 0.0, "MAX": 1.0}], "PASSES": [{"NAME": "p"}]}*/\n'
         'void main() {\n'
         '    vec2 uv = gl_FragCoord.xy / RENDERSIZE.xy;\n'
-        '    gl_FragColor = vec4(uv * Zoom, 1.0);\n'
+        '    gl_FragColor = vec4(uv * Zoom, 0.0, 1.0);\n'
         '}\n', 'ISF'),
     # An ISF image input with no IMPORTED block is host-supplied: converts.
     # This is the canonical docs.isf.video/ref_json example.
@@ -85,7 +85,7 @@ ALLOWED_CASES = {
         'void main() {\n'
         '    int pass = int(PASSINDEX);\n'
         '    vec2 uv = gl_FragCoord.xy / RENDERSIZE.xy;\n'
-        '    gl_FragColor = vec4(uv * float(pass) * Zoom, 1.0);\n'
+        '    gl_FragColor = vec4(uv * float(pass) * Zoom, 0.0, 1.0);\n'
         '}\n', 'ISF'),
     # A shader that samples imageTex directly is never flagged UNVERIFIED.
     'shadertoy-channel-uncertainty': lambda: not any(
@@ -121,9 +121,19 @@ ALLOWED_CASES = {
         '/*{"INPUTS": [{"NAME": "z", "TYPE": "float", "DEFAULT": 0.5}]}*/\n'
         'void main() {\n'
         '    vec2 uv = gl_FragCoord.xy / RENDERSIZE.xy;\n'
-        '    gl_FragColor = vec4(uv * z, 1.0);\n}\n', 'ISF'),
+        '    gl_FragColor = vec4(uv * z, 0.0, 1.0);\n}\n', 'ISF'),
     # every format detection can name has a body converter
     'unsupported-format': lambda: _all_formats_convert(),
+    # VS 2-clean source defining noise3 converts: desktop GLSL would reject it
+    'glsl-compile': lambda: _converts(
+        '/*{"INPUTS": [{"NAME": "Zoom", "TYPE": "float", '
+        '"DEFAULT": 0.5, "MIN": 0.0, "MAX": 1.0}]}*/\n'
+        'float noise3(vec3 p) { return p.x; }\n'
+        'void main() {\n'
+        '    vec2 uv = gl_FragCoord.xy / RENDERSIZE.xy;\n'
+        '    gl_FragColor = vec4(vec3(noise3(vec3(uv, 0.5)) * Zoom), '
+        '1.0);\n'
+        '}\n', 'ISF'),
     # a malformed manifest is refused as data, not raised
     'internal-error': lambda: _never_raises('/*{"INPUTS": "nope"}*/\n'),
 }
@@ -143,7 +153,7 @@ def _all_formats_convert():
         '/*{"INPUTS": [{"NAME": "z", "TYPE": "float", "DEFAULT": 0.5}]}*/\n'
         'void main() {\n'
         '    vec2 uv = gl_FragCoord.xy / RENDERSIZE.xy;\n'
-        '    gl_FragColor = vec4(uv * z, 1.0);\n}\n', 'ISF', 'probe')
+        '    gl_FragColor = vec4(uv * z, 0.0, 1.0);\n}\n', 'ISF', 'probe')
     return True
 
 

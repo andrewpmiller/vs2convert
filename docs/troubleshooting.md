@@ -79,6 +79,10 @@ below). It also writes nothing. Short entries per gate, one action each:
 - **`convert/unsupported-format`** covers a format name with no body converter
   (API only; no CLI input reaches this gate). **Do.** Use an ISF, Shadertoy,
   GLSLSandbox or plain-GLSL source.
+- **`convert/glsl-compile`** covers emitted GLSL that fails to compile; the
+  message names the first compiler error and its line in the emitted file.
+  **Do.** Fix that error at the reported line in the source and reconvert,
+  or convert by hand. `--force` does not override this gate.
 - **`validate/structural-validation`** covers "Engine variables
   redeclared at global scope", a camelCase parameter name, and a
   malformed manifest. The converted file failed the structural
@@ -118,9 +122,10 @@ Work these in order; each is a likely cause, not a certainty:
    carries. Compare that pattern with what the source does. See
    [Transparency](conversion-rules.md#transparency). If they disagree,
    fix the source sampling and reconvert, or convert by hand.
-3. **`--verify` was never run.** The validator does not compile a
-   structurally validated file. A file can pass conversion and still draw
-   nothing in VS 2. **Do.** Run `vs2convert --verify <source>` before
+3. **`--verify` was never run.** The compile gate proves the emitted GLSL
+   compiles, and the structural validator checks its shape, but neither
+   renders it. A file can compile and still draw nothing in VS 2. **Do.**
+   Run `vs2convert --verify <source>` before
    opening VS 2. It renders headlessly. It fails on an empty, flat or
    dark result. That check would have said so. See
    [`--verify`](cli.md#--verify).

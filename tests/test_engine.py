@@ -391,7 +391,7 @@ class ShadertoyChannelUncertaintyTests(unittest.TestCase):
 
     def test_channel_metadata_references_warn(self):
         src = ('void mainImage(out vec4 f, in vec2 c){'
-               ' vec2 s = iChannelResolution[0].xy;'
+               ' vec2 s = iChannelResolution.xy;'
                ' f = vec4(texture(iChannel0, c / s).rgb, 1.0); }')
         report = convert(src, 'Shadertoy', 'p')
         self.assertTrue(any('iChannelResolution' in w
@@ -527,6 +527,7 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord )
 \tfloat time = mod(iTime*100.0, 32.0)/110.0;
 \tfloat GLITCH = 0.1 + iMouse.x / iResolution.x;
 \tfloat r0 = sat(GLITCH);
+\tvec4 sum = vec4(0.0);
 \tfor( int i=0; i<20; ++i )
 \t{
 \t\tvec4 samplecol = texture( iChannel0, uv );
@@ -614,7 +615,8 @@ class RealShadertoyGlitchTests(unittest.TestCase):
     def test_procedural_uv_is_not_flipped(self):
         """Counterpart: a shader with no image sampling must be untouched, or
         this fix would invert every procedural shader."""
-        frag = convert('void main(){ fragColor = vec4(uv, 0.5, 1.0); }',
+        frag = convert('void main(){ vec2 uv = texCoord;'
+                       ' fragColor = vec4(uv, 0.5, 1.0); }',
                        'PlainGLSL', 'p')['frag']
         self.assertNotIn('1.0 -', frag)
 
@@ -723,7 +725,8 @@ class RealShadertoyGlitchTests(unittest.TestCase):
         self.assertNotIn('srcImageTex', frag)
 
     def test_engine_vars_are_not_renamed_without_a_shadow(self):
-        frag = convert('void main(){ fragColor = vec4(time); }',
+        frag = convert('void main(){ fragColor = vec4(time, time,'
+                       ' time, 1.0); }',
                        'PlainGLSL', 'p')['frag']
         self.assertNotIn('srcTime', frag)
 
@@ -830,7 +833,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 }*/
 void main() {
     vec2 uv = gl_FragCoord.xy / RENDERSIZE.xy;
-    fragColor = vec4(uv * Zoom, 1.0);
+    fragColor = vec4(uv * Zoom, 0.0, 1.0);
 }
 '''
         result = convert(src, 'ISF', 'both')
@@ -906,7 +909,7 @@ void main() {
         survives as a param, whereas the Shadertoy path would lose it.
         """
         src = ('/*{"parameters": [{"name": "detail", "default": 0.5}]}*/\n'
-               'void main(){ fragColor = vec4(iTime * 0.1 * detail); }')
+               'void main(){ fragColor = vec4(vec3(iTime * 0.1 * detail), 1.0); }')
         self.assertEqual(detect_format(src)['format'], 'PlainGLSL')
         result = convert(src, 'PlainGLSL', 'p')
         self.assertIn('detail', [p['name'] for p in result['params']],
@@ -1015,10 +1018,10 @@ class ISFFragCoordTests(unittest.TestCase):
         shapes = [
             '    vec3 color = vec3(gl_FragCoord.xy / RENDERSIZE.xy, 0.0);',
             '    vec3 color = vec3((gl_FragCoord.xy * 2.0 - RENDERSIZE.xy)'
-            ' / RENDERSIZE.y);',
+            ' / RENDERSIZE.y, 0.5);',
             '    vec3 color = vec3((gl_FragCoord.xy - 2.0 * RENDERSIZE)'
-            ' / RENDERSIZE.y);',
-            '    vec3 color = vec3(gl_FragCoord.xy / RENDERSIZE.xy * 2.0 - 1.0);',
+            ' / RENDERSIZE.y, 0.5);',
+            '    vec3 color = vec3(gl_FragCoord.xy / RENDERSIZE.xy * 2.0 - 1.0, 0.5);',
         ]
         for shape in shapes:
             with self.subTest(shape=shape):
@@ -1423,7 +1426,7 @@ class EngineVarBudgetTests(unittest.TestCase):
                'uniform vec2 resolution;\n'
                'void main() {\n'
                '    vec2 uv = gl_FragCoord.xy / resolution.xy;\n'
-               '    gl_FragColor = vec4(vec3(x) + mouse.xyx, 1.0) * vec4(uv, uv);\n'
+               '    gl_FragColor = vec4(vec3(x) + mouse.xyx, 1.0);\n'
                '}\n')
         r = api_convert(src)
         self.assertTrue(r.ok, r.rejections)
