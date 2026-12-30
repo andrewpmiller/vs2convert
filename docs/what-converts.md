@@ -136,14 +136,15 @@ with `isf-feedback-buffer`; there is no partial flattening. Persistent
 full-resolution TARGET passes and non-persistent full-resolution
 intermediates still decline.
 
-## The 17 gates
+## The 18 gates
 
-There are 17 gates. Eight cannot be overridden by `--force` at all. The
-table marks them **No**. A ninth gate, `structural-validation`, is also
-**No** in effect. Validation runs after any forced conversion. `--force`
-on a forceable gate proceeds with a warning at the suitability stage. At
-the convert stage it emits a minimal fallback body. It never overrides
-the structural validator. A forced result that fails validation still
+There are 18 gates. Nine cannot be overridden by `--force` at all. The
+table marks them **No**. A tenth gate, `structural-validation`, is also
+**No** in effect. The compile gate runs after any forced conversion too.
+Validation runs after the compile gate. `--force` on a forceable gate
+proceeds with a warning at the suitability stage. At the convert stage
+it emits a minimal fallback body. It never overrides the compile gate or
+the structural validator. A forced result that fails either still
 declines. See [the command line](cli.md#--force) for the flag itself.
 
 | Gate | What triggers it | `--force`? | What to do instead |
@@ -163,6 +164,7 @@ declines. See [the command line](cli.md#--force) for the flag itself.
 | `missing-entry-point` (convert, exit 1) | No `mainImage()` for a Shadertoy or plain-GLSL body, or no `main()` for GLSLSandbox | **No** | Add the entry point the format expects, or convert by hand. |
 | `isf-parse-failure` (convert, exit 1) | An ISF file whose JSON manifest does not parse | Yes | Fix the `INPUTS` manifest so it parses. `--force` writes a fallback starting point. |
 | `unsupported-format` (convert, API only) | A format name that has no body converter | Yes, by membership | Use an ISF, Shadertoy, GLSLSandbox or plain-GLSL source. No CLI input reaches this gate. Format detection only ever names formats that have a converter. The tool declines MilkDrop earlier. |
+| `glsl-compile` (convert, exit 1) | The emitted GLSL does not compile in VS 2's dialect (for example a source-carried constructor-arity error). The decline names the first compiler error and its line in the emitted file | **No** | Fix the named GLSL error at the reported line in the source, or convert by hand. |
 | `structural-validation` (validate, exit 1) | The converted `.frag` fails the structural validator (for example a redeclared engine variable, a camelCase parameter name, or a malformed manifest) | **No**, in effect | Fix the named problem in the source and reconvert. Validation runs after any forced conversion, so `--force` cannot get a failing file written. |
 | `internal-error` (convert/validate boundary, API) | An unexpected exception while converting or validating | n/a | Report it with the source; the decline line carries an issue link. Well-formed sources do not reach this gate. |
 
@@ -253,9 +255,11 @@ remedy for each row; in short:
 A successful run says `validated`. That word has a narrow meaning:
 
 - **The structural validator checks the manifest and the shape of the
-  body.** It does not compile the GLSL. A file can pass validation and
-  still not compile in VS 2. Validation is a structural check. It is not
-  a build.
+  body.** It is not a build. The emit-time compile gate compiles the
+  emitted GLSL with `glslangValidator` before the conversion is written,
+  and a compile failure declines as `glsl-compile` naming the first error
+  and line. If `glslangValidator` is not installed, the gate adds a
+  visible `compile gate skipped` warning instead of declining.
 - **`--verify` renders and measures.** It reports luminance mean, spread,
   alpha and motion. It fails on an empty, flat or dark result. It also
   fails on a frozen result from a shader whose manifest declares movement.

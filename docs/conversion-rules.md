@@ -373,6 +373,17 @@ $ vs2convert commented.shadertoy
 A commented-out signature ahead of a real `mainImage(...)` is ignored.
 The real signature is the one renamed to `main()`.
 
+## The compile gate
+
+Before a conversion is returned, the emitted `.frag` is wrapped with
+VS 2's engine declarations and compiled with `glslangValidator`. A compile
+error declines the conversion as `glsl-compile` with the first error and
+its line in the emitted file. The compile copy uses glslang's desktop
+profile with the legacy `noise1`-`noise4` built-in names renamed: VS 2
+accepts the converter's implicit int/float arithmetic and does not expose
+those legacy built-ins, so a user-defined `noise3` function still converts.
+See [What converts](what-converts.md#the-18-gates).
+
 ## Engine variables
 
 VS 2 supplies these names to every shader. They cost no parameter slot, a

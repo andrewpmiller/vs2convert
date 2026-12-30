@@ -53,6 +53,7 @@ NON_FORCEABLE = frozenset({
     'isf-multiple-image-inputs',
     'too-many-parameters',
     'missing-entry-point',
+    'glsl-compile',
 })
 
 
@@ -377,6 +378,31 @@ GATES = [
         allows=(
             'Every format detect_format can name reaches a converter: '
             'PlainGLSL converts through the Shadertoy path.'
+        ),
+        module='core/generator.py',
+    ),
+    Gate(
+        id='glsl-compile',
+        trigger='the emitted GLSL fails to compile with glslangValidator',
+        reason='emitted GLSL does not compile',
+        evidence=(
+            'Measured with glslangValidator (desktop 330 profile, legacy '
+            'noise1-4 built-ins renamed so VS 2 does not expose them): the '
+            'source-carried constructor-arity fixtures '
+            'StateOfPlanetFullscreen.fs and StateOfPlanetInfinite.fs decline '
+            'with the first compiler error and line, while gpt-cosmic.fs '
+            '(a user-defined noise3 function, desktop-strict) compiles. The '
+            'repo corpus snapshot is unchanged: every existing conversion '
+            'compiles. VS 2 renders these shaders through its GLSL ES 3.0 '
+            'style dialect (formal-spec.md:283), which accepts the implicit '
+            'int/float arithmetic the strict ESM profile rejects.'
+        ),
+        allows=(
+            'A source that compiles in VS 2 converts byte-identically: '
+            'gpt-cosmic.fs still converts despite defining float noise3(vec3), '
+            'and every existing corpus conversion is unchanged. If '
+            'glslangValidator is unavailable the gate is skipped with a '
+            'visible warning rather than declining everything.'
         ),
         module='core/generator.py',
     ),

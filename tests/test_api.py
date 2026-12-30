@@ -191,16 +191,17 @@ class ForceTests(unittest.TestCase):
 
 
 class ValidationFlagTests(unittest.TestCase):
-    def test_validate_false_skips_structural_validation(self):
-        """--force leaves a body the validator rejects; validate=False is
-        the documented way to get that body back as data."""
+    def test_compile_gate_runs_before_structural_validation(self):
+        """A forced engine-var redeclaration no longer reaches the structural
+        validator: the emit-time compile gate declines the non-compiling body
+        first, and validate=False does not skip it."""
         strict = convert(REDECL, force=True)
         self.assertFalse(strict.ok)
-        self.assertEqual('structural-validation', strict.rejections[0].gate)
+        self.assertEqual('glsl-compile', strict.rejections[0].gate)
 
         loose = convert(REDECL, force=True, validate=False)
-        self.assertTrue(loose.ok)
-        self.assertIn('resolution', loose.frag)
+        self.assertFalse(loose.ok)
+        self.assertEqual('glsl-compile', loose.rejections[0].gate)
 
 
 if __name__ == '__main__':

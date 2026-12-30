@@ -26,6 +26,7 @@ import json
 import uuid as _uuid
 
 from .gates import NON_FORCEABLE
+from .compile_gate import check_compile
 from .flatten import (FEEDBACK_MESSAGE, FlattenDecline, classify_isf_targets,
                       flatten_scalar_accumulators)
 from .textutil import code_only, ENGINE_VARS, UNIFORM_NAME_RE
@@ -1534,4 +1535,9 @@ def convert(source: str, fmt: str, shader_name: str,
     report['params'] = params[:MAX_PARAMS]
     report['manifest'] = manifest
     report['frag'] = header + _unverified_marker(report['warnings']) + body
+    compile_error, compile_warning = check_compile(report['frag'])
+    if compile_warning:
+        report['warnings'].append(compile_warning)
+    if compile_error:
+        raise ConversionError(compile_error, gate='glsl-compile')
     return report

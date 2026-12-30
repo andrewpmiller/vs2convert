@@ -80,6 +80,8 @@ _GATE_ADVICE = {
     "isf-parse-failure": "Fix the JSON manifest, or obtain a clean copy of the "
                          ".fs.",
     "unsupported-format": "The source is not Shadertoy, ISF or GLSLSandbox.",
+    "glsl-compile": "Fix the named GLSL error at the reported line in the "
+                    "source, or convert by hand.",
     "structural-validation": "The converted body did not pass the structural "
                              "validator. Report it with the source; do not "
                              "ship the output.",
