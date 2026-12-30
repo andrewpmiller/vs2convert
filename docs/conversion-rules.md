@@ -127,10 +127,22 @@ vec3 srcColor = vec3(uv.x);
 ```
 
 The engine `color` tint stays reachable where the source meant the
-engine value. A global declaration is a different case. The tool declines
-it with the `engine-var-redeclaration` gate in [What
-converts](what-converts.md). The tool does not rename a global
+engine value. A global variable declaration is a different case. The tool
+declines it with the `engine-var-redeclaration` gate in [What
+converts](what-converts.md). The tool does not rename a global variable
 declaration.
+
+A function declaration is renamed instead. A user function named like an
+engine variable, such as `color(...)`, has its definition and every call site
+renamed to `srcColor(...)` before the collision check. A user function named
+like a legacy desktop-GLSL built-in, the `noise1` to `noise4` family, is
+renamed the same way to `srcNoise1` to `srcNoise4`. That second class is a
+**portability hazard, not a VS 2 error**: VS 2's GLSL ES dialect does not
+expose those built-ins and compiles such a source unmodified. The rename
+exists so the output is portable across GLSL dialects, including desktop GL
+and the Shader Lab. Comments and string literals are not rewritten. Only
+function collisions rename; a variable declaration named like an engine
+variable still declines with `engine-var-redeclaration`.
 
 ## Dead parameters
 

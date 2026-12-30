@@ -24,6 +24,72 @@ ENGINE_VAR_RE = re.compile(
 UNIFORM_NAME_RE = re.compile(
     r'uniform\s+(?:float|vec2|vec3|vec4|int|mat2|mat3)\s+(\w+)')
 
+# Legacy desktop-GLSL noise built-ins. VS 2's GLSL ES dialect does not expose
+# them, so a user function with one of these names still compiles in VS 2; the
+# collision is a portability hazard (desktop GL rejects the redefinition), so
+# the converter renames it like an engine-variable function collision.
+LEGACY_GLSL_BUILTINS = ('noise1', 'noise2', 'noise3', 'noise4')
+
+_FUNC_RETURN_TYPES = ('void', 'float', 'vec2', 'vec3', 'vec4', 'int', 'bool',
+                      'mat2', 'mat3', 'mat4')
+_COLLIDING_FUNCS = ENGINE_VARS + LEGACY_GLSL_BUILTINS
+
+
+def _fresh_identifier(base, code):
+    name = base
+    # Keep clear of names the later shadow-variable pass would generate.
+    reserved = {'src' + var[0].upper() + var[1:] for var in ENGINE_VARS
+                if re.search(r'(?<![\w.])(?:' + '|'.join(_FUNC_RETURN_TYPES)
+                             + r')\s+' + re.escape(var) + r'\s*=', code)}
+    while name in reserved or re.search(
+            r'(?<![\w.])' + re.escape(name) + r'\b', code):
+        name += '_amt'
+    return name
+
+
+def rename_colliding_functions(source):
+    """Rename user functions colliding with engine vars or legacy built-ins.
+
+    Returns (renamed_source, warnings). The scoped rename covers the function
+    definition and its call sites (`name(` in live code): comments, string
+    literals, struct-member accesses and variable declarations named like an
+    engine variable are left untouched, so `vec2 resolution;` still declines
+    with engine-var-redeclaration. Engine-variable collisions avoid the VS 2
+    engine namespace; legacy GLSL built-in collisions (`noise1`-`noise4`) are
+    a portability hazard rather than a VS 2 error, since VS 2's GLSL ES
+    dialect has no such built-ins. The `src` rename keeps the output portable
+    across GLSL dialects.
+    """
+    warnings = []
+    type_alt = '|'.join(_FUNC_RETURN_TYPES)
+    for name in sorted(set(_COLLIDING_FUNCS)):
+        code = code_only(source)
+        def_re = re.compile(
+            r'(?<![\w.])(?:(?:highp|mediump|lowp)\s+)?(?:' + type_alt
+            + r')\s+' + re.escape(name) + r'\s*\(')
+        if not def_re.search(code):
+            continue
+        new_name = _fresh_identifier(
+            'src' + name[0].upper() + name[1:], code)
+        call_re = re.compile(
+            r'(?<![\w.])' + re.escape(name) + r'\b(?=\s*\()')
+        out, idx = [], 0
+        for m in call_re.finditer(code):
+            out.append(source[idx:m.start()])
+            out.append(new_name)
+            idx = m.end()
+        out.append(source[idx:])
+        source = ''.join(out)
+        if name in LEGACY_GLSL_BUILTINS:
+            kind = ('legacy GLSL built-in, portability hazard: VS 2\'s GLSL ES '
+                    'dialect has no such built-in; rename keeps output portable')
+        else:
+            kind = 'engine variable'
+        warnings.append(
+            "renamed colliding function '%s' -> '%s' (%s)"
+            % (name, new_name, kind))
+    return source, warnings
+
 
 def code_only(source: str) -> str:
     """Source with comments and string-literal contents blanked, preserving
