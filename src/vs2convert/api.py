@@ -11,6 +11,7 @@ from .core.detector import check_suitability
 from .core.gates import NON_FORCEABLE
 from .core.generator import ConversionError
 from .core.generator import convert as _convert
+from .core.textutil import rename_colliding_functions
 from .validators.validator import run_validation
 
 __all__ = ["convert", "ConversionResult", "Rejection"]
@@ -128,6 +129,9 @@ def convert(source: str, *, name: Optional[str] = None, force: bool = False,
 
 
 def _convert_checked(source, name, force, meta, validate) -> ConversionResult:
+    # Function collisions are renamed before suitability so the engine-var
+    # check sees the renamed definition and the warning reaches every outcome.
+    source, rename_warnings = rename_colliding_functions(source)
     # One call decides: it returns the format and every suitability error,
     # and it re-runs detection internally. Calling detect_format as well
     # would just duplicate the same errors.
@@ -135,7 +139,7 @@ def _convert_checked(source, name, force, meta, validate) -> ConversionResult:
     fmt = verdict.get("format")
     errors = verdict.get("errors") or []
     gates = verdict.get("error_gates") or []
-    warnings = list(verdict.get("warnings") or [])
+    warnings = rename_warnings + list(verdict.get("warnings") or [])
 
     if errors:
         # A non-forceable gate is a fact about the target, not a limitation

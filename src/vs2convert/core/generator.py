@@ -28,7 +28,8 @@ import uuid as _uuid
 from .gates import NON_FORCEABLE
 from .flatten import (FEEDBACK_MESSAGE, FlattenDecline, classify_isf_targets,
                       flatten_scalar_accumulators)
-from .textutil import code_only, ENGINE_VARS, UNIFORM_NAME_RE
+from .textutil import (code_only, ENGINE_VARS, UNIFORM_NAME_RE,
+                       rename_colliding_functions)
 
 MAX_PARAMS = 7
 SPEED_KEYWORDS = ('speed', 'rate', 'frequency', 'freq')
@@ -1486,6 +1487,11 @@ def convert(source: str, fmt: str, shader_name: str,
     Raises ConversionError for sources that cannot be converted safely.
     """
     report = {'warnings': [], 'baked': [], 'params': [], 'meta': meta or {}}
+
+    # Function collisions are renamed before any format-specific or collision
+    # check; non-colliding sources pass through unchanged.
+    source, _rename_warnings = rename_colliding_functions(source)
+    report['warnings'].extend(_rename_warnings)
 
     # Scan code with comments blanked: a comment naming frac()/lerp() is
     # documentation of the original, not unconverted HLSL.

@@ -7,7 +7,8 @@ Bundled rules from validate_shader.py and golden examples.
 import json
 import re
 
-from .textutil import code_only, ENGINE_VARS, ENGINE_VAR_RE, UNIFORM_NAME_RE
+from .textutil import (code_only, ENGINE_VARS, ENGINE_VAR_RE,
+                       UNIFORM_NAME_RE, rename_colliding_functions)
 
 
 # --- Detection Patterns ---
@@ -52,6 +53,11 @@ def detect_format(source: str) -> dict:
     errors = []
     error_gates = []
     warnings = []
+
+    # Colliding function names are renamed before the engine-var collision
+    # check; variable declarations keep declining below.
+    source, _rename_warnings = rename_colliding_functions(source)
+    warnings.extend(_rename_warnings)
     
     # HLSL/API checks run against code only: a comment mentioning `lerp(` is
     # documentation of the original, not unconverted HLSL.

@@ -27,11 +27,13 @@ below). It also writes nothing. Short entries per gate, one action each:
   two or more distinct `iChannelN` reads in one body. **Do.** Reduce the body
   to one channel, or convert by hand. The channels will not be collapsed onto
   `imageTex` for you, and `--force` does not override this.
-- **`suitability/engine-var-redeclaration`** covers a top-level
+- **`suitability/engine-var-redeclaration`** covers a top-level variable
   declaration of an engine variable (`resolution`, `time`, `texCoord`,
   and others). **Do.** Delete the
   redeclaration; VS 2 supplies the name. (`--force` gets past suitability
-  only to decline at validation, so deleting it is the real fix.)
+  only to decline at validation, so deleting it is the real fix.) A user
+  function named like an engine variable or a legacy GLSL built-in
+  (`noise1` to `noise4`) is renamed instead and does not decline.
 - **`suitability/too-many-parameters`** covers the message "Too many parameters: 8 (max 7)" on
   a Shadertoy or GLSLSandbox source; **exit 3**. **Do.** Bring the counted
   parameters down to seven, or fix their values in the source. `--force` does
