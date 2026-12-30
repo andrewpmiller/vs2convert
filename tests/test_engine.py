@@ -1057,6 +1057,84 @@ class ISFFragCoordTests(unittest.TestCase):
             'already 0..1 - mapping it to gl_FragCoord produced a black '
             'screen in VS-2')
 
+class CensusSubstitutionTests(unittest.TestCase):
+    """Regression fixtures for the GhostArcade-ISF census defects (ticket 01).
+
+    Each fixture is the source shape the census found, reduced to the lines
+    that triggered the defect.
+    """
+
+    ISF_HEAD = (
+        '/*{\n'
+        '    "INPUTS": [\n'
+        '        {"NAME": "Dummy", "TYPE": "float", "DEFAULT": 1.0,'
+        ' "MIN": 0.0, "MAX": 2.0}\n'
+        '    ]\n'
+        '}*/\n\n'
+    )
+
+    def test_baked_input_does_not_rename_a_local_declaration(self):
+        # organic-dimension: an over-budget input is baked to its default,
+        # and a function declares a local of the same name. The bake must
+        # replace the input reference in main() and leave the local alone.
+        inputs = ', '.join(
+            '{"NAME": "Level%d", "TYPE": "float", "DEFAULT": 0.5,'
+            ' "MIN": 0.0, "MAX": 1.0}' % i for i in range(7))
+        src = (
+            '/*{\n "INPUTS": [%s,'
+            ' {"NAME": "distortion", "TYPE": "float", "DEFAULT": 0.25,'
+            ' "MIN": 0.0, "MAX": 1.0}]\n}*/\n'
+            'float local_fn(float x) {\n'
+            '    float distortion = x * 2.0;\n'
+            '    return distortion + 0.1;\n'
+            '}\n'
+            'void main() {\n'
+            '    vec2 uv = gl_FragCoord.xy / RENDERSIZE.xy;\n'
+            '    float v = uv.x;\n'
+            '    if (distortion > 0.0) { v = 1.0; }\n'
+            '    gl_FragColor = vec4(v, local_fn(v), 0.0, 1.0);\n'
+            '}\n' % inputs)
+        frag = convert(src, 'ISF', 'probe')['frag']
+        self.assertNotIn('float 0.25', frag,
+                         'baked input overwrote the local declaration')
+        self.assertIn('float distortion = x * 2.0;', frag)
+        self.assertIn('return distortion + 0.1;', frag)
+        self.assertIn('if (0.25 > 0.0)', frag,
+                      'the true input reference must still be baked')
+
+    def test_lowercase_render_size_is_substituted_alongside_canonical(self):
+        # 01-cosmic: the source mixes `renderSize` with `RENDERSIZE`.
+        src = self.ISF_HEAD + (
+            'void main() {\n'
+            '    vec2 uv = gl_FragCoord.xy / renderSize.xy;\n'
+            '    vec2 cent = uv * 2.0 - 1.0;\n'
+            '    cent.x *= renderSize.x / RENDERSIZE.y;\n'
+            '    gl_FragColor = vec4(cent, 0.0, 1.0);\n'
+            '}\n')
+        frag = convert(src, 'ISF', 'probe')['frag']
+        self.assertNotIn('renderSize', frag,
+                         'lowercase render-size synonym was left undeclared')
+        self.assertNotIn('RENDERSIZE', frag)
+        self.assertIn('resolution.x / resolution.y', frag)
+
+    def test_squash_helper_is_declared_when_the_brace_is_on_its_own_line(self):
+        # InnerDimensionalMatrix: `void main() ` then `{` on the next line.
+        # The squash rewrite references `div`, so its declaration must land
+        # in the body for every main() brace layout.
+        src = self.ISF_HEAD + (
+            'void main() \n'
+            '{\n'
+            '    vec2 uv = (gl_FragCoord.xy - 0.5 * RENDERSIZE.xy)'
+            ' / RENDERSIZE.y;\n'
+            '    gl_FragColor = vec4(uv, 0.0, 1.0);\n'
+            '}\n')
+        frag = convert(src, 'ISF', 'probe')['frag']
+        self.assertIn('vec2(1.0, div)', frag)
+        decl = 'float div = resolution.y / resolution.x;'
+        self.assertIn(decl, frag, 'squash helper declaration missing')
+        self.assertLess(frag.index(decl), frag.index('vec2(1.0, div)'),
+                        'the helper must be declared before it is used')
+
 class SingleDefinitionTests(unittest.TestCase):
     """Each converter entry point must be defined exactly once.
 

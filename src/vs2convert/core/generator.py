@@ -1209,6 +1209,10 @@ def _convert_isf(source: str, report: dict, meta: dict = None) -> tuple:
     # appeared the instant the line used `texCoord` (author-verified,
     # 2026-09-25). Do this substitution BEFORE RENDERSIZE -> resolution, so
     # the composed pattern is still recognisable.
+    # ISF sources also spell the render target `renderSize` in lowercase;
+    # normalise the case-variant to the canonical spelling so every use goes
+    # through the same substitution pipeline.
+    body = re.sub(r'\brenderSize\b', 'RENDERSIZE', body)
     body = re.sub(
         r'gl_FragCoord\s*\.\s*xy\s*/\s*RENDERSIZE\s*\.\s*xy', 'texCoord', body)
     # Dividing by RENDERSIZE.y (not RENDERSIZE.xy) is a per-axis squash the
@@ -1322,7 +1326,15 @@ def _convert_isf(source: str, report: dict, meta: dict = None) -> tuple:
             body = _new
             break
     if 'vec2(1.0, div)' in body and _DIV not in body:
-        body = body.replace('void main() {\n', 'void main() {\n' + _DIV, 1)
+        _main = re.search(
+            r'\bvoid\s+main\s*\(\s*(?:void)?\s*\)\s*\{', body)
+        if _main:
+            _at = _main.end()
+            if body[_at:_at + 1] == '\n':
+                _at += 1
+                body = body[:_at] + _DIV + body[_at:]
+            else:
+                body = body[:_at] + '\n' + _DIV + body[_at:]
 
     # Scalar swizzles, applied AFTER the .xy normalisation above: a
     # `gl_FragCoord.x` must not be eaten by an .xy rule, and the .xy
@@ -1362,9 +1374,12 @@ def _convert_isf(source: str, report: dict, meta: dict = None) -> tuple:
     # --- input substitution: baked -> literal everywhere; knobs -> scoped wrap
     # NOTE: runs BEFORE the uppercase builtin TIME rename so an ISF input
     # literally named `time` cannot collide with the engine clock.
+    # A baked input shadowed by a local declaration keeps the local's name:
+    # passing the name as `plain` leaves the declaration and its scope intact
+    # and replaces only references outside it with the baked literal.
     for orig, literal in baked.items():
         if literal is not None:
-            body = _replace_scoped(body, orig, literal, literal)
+            body = _replace_scoped(body, orig, orig, literal)
     for p in manifest:
         orig = p.get('_orig')
         if orig is None:  # synthetic knob (x/y from MOUSE)
