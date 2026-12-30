@@ -974,6 +974,45 @@ def _convert_glslsandbox(source: str, report: dict, meta: dict = None) -> tuple:
 
 
 
+def _rename_isf_local_frag_color(body: str) -> str:
+    """Rename a local `fragColor` inside ISF main() so it cannot collide
+    with the engine output name after `gl_FragColor` -> `fragColor`."""
+    code = code_only(body)
+    m = re.search(r'\bvoid\s+main\s*\(\s*(?:void)?\s*\)\s*\{', code)
+    if not m:
+        return body
+    open_idx = m.end() - 1
+    depth = 0
+    close_idx = None
+    for i in range(open_idx, len(code)):
+        if code[i] == '{':
+            depth += 1
+        elif code[i] == '}':
+            depth -= 1
+            if depth == 0:
+                close_idx = i + 1
+                break
+    if close_idx is None:
+        return body
+    main_code = code[open_idx:close_idx]
+    decl = re.search(
+        r'\b(float|int|bool|vec[234])\s+[^;{}]*\bfragColor\b[^;{}]*;',
+        main_code)
+    if not decl:
+        return body
+    new_name = 'srcFragColor'
+    while re.search(r'\b' + re.escape(new_name) + r'\b', code):
+        new_name += '_local'
+    main_body = body[open_idx:close_idx]
+    main_body = re.sub(r'\bfragColor\b', new_name, main_body)
+    if decl.group(1) == 'vec4':
+        main_body = re.sub(
+            r'\bgl_FragColor\s*=\s*' + re.escape(new_name) + r'\s*;',
+            'gl_FragColor = vec4(%s.r, %s.g, %s.b, %s.a);'
+            % (new_name, new_name, new_name, new_name), main_body)
+    return body[:open_idx] + main_body + body[close_idx:]
+
+
 def _convert_isf(source: str, report: dict, meta: dict = None) -> tuple:
     """Returns (body, manifest_params). Parses the ISF INPUTS block."""
     inputs = None
@@ -1020,8 +1059,14 @@ def _convert_isf(source: str, report: dict, meta: dict = None) -> tuple:
     # decline: refusing on a structural fact instead of actual usage.
     _imported = header_all.get('IMPORTED') if isinstance(header_all, dict) else None
     if _imported:
+        # Entries carrying PASSINDEX reference an internal pass (the dot2dot
+        # scalar buffers); they are not image files shipped beside the .fs.
+        _image_imported = {
+            n: spec for n, spec in _imported.items()
+            if not (isinstance(spec, dict) and 'PASSINDEX' in spec)
+        }
         _body = code_only(source)
-        _used = [n for n in sorted(_imported)
+        _used = [n for n in sorted(_image_imported)
                  if re.search(r'\b' + re.escape(str(n)) + r'\b', _body)]
         if _used:
             raise ConversionError(
@@ -1030,10 +1075,11 @@ def _convert_isf(source: str, report: dict, meta: dict = None) -> tuple:
                 f"the .fs, so VS-2 has nowhere to put them. Supply the image in "
                 f"VS-2 instead, or convert it by hand",
                 gate='isf-imported-resources')
-        report['warnings'].append(
-            "IMPORTED declares %d image resource(s) that the body never "
-            "samples, so they were dropped. Harmless, but check the source if "
-            "that is not expected." % len(_imported))
+        if _image_imported:
+            report['warnings'].append(
+                "IMPORTED declares %d image resource(s) that the body never "
+                "samples, so they were dropped. Harmless, but check the source "
+                "if that is not expected." % len(_image_imported))
 
     # Non-ISF GLSL texture calls. Genuinely unrepresentable: these imply a
     # multi-pass merge, which VS-2 does not have.
@@ -1045,6 +1091,19 @@ def _convert_isf(source: str, report: dict, meta: dict = None) -> tuple:
     body = source[m.end():] if m else source
     body = _strip_uniforms(body)
 
+    _audio_inputs = set()
+    for inp in inputs:
+        if isinstance(inp, dict):
+            itype = str(inp.get('TYPE', '')).lower()
+            if itype in ('audio', 'audiofft') and inp.get('NAME'):
+                _audio_inputs.add(str(inp['NAME']))
+    for _audio_name in sorted(_audio_inputs):
+        body = re.sub(r'\b' + re.escape(_audio_name) + r'\b',
+                      'fftTex', body)
+        report['warnings'].append(
+            "input '%s' is an ISF audio input: mapped to VS-2's fftTex "
+            "sampler; no react knob is added" % _audio_name)
+
     _deviations = ''
     if _tiny_buffers:
         try:
@@ -1053,6 +1112,8 @@ def _convert_isf(source: str, report: dict, meta: dict = None) -> tuple:
         except FlattenDecline:
             raise ConversionError(
                 FEEDBACK_MESSAGE, gate='isf-feedback-buffer')
+
+    body = _rename_isf_local_frag_color(body)
 
     # --- classify inputs: knob vs baked-to-default constant ---
     manifest = []
@@ -1064,6 +1125,8 @@ def _convert_isf(source: str, report: dict, meta: dict = None) -> tuple:
         name = inp.get('NAME', '')
         itype = inp.get('TYPE', 'float')
         default = inp.get('DEFAULT', 0.0)
+        if name in _audio_inputs:
+            continue
         if itype == 'image':
             # An ISF `TYPE: image` input is not an image the converter has to
             # supply. It is the shader declaring that it REQUIRES an image -
@@ -1385,7 +1448,7 @@ def _convert_isf(source: str, report: dict, meta: dict = None) -> tuple:
             r'\(\s*texCoord\s*\*\s*resolution\.xy\s*\)\s*\.\s*xy',
             'texCoord', body)
 
-    body = re.sub(r'\bisf_FragNormCoord\b', 'texCoord', body)
+    body = re.sub(r'\b(?:isf|vv)_FragNormCoord\b', 'texCoord', body)
     body = re.sub(r'\bgl_FragColor\b', 'fragColor', body)
 
     # --- input substitution: baked -> literal everywhere; knobs -> scoped wrap

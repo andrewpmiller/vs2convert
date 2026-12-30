@@ -97,6 +97,129 @@ class ScalarAccumulatorFlatteningTests(unittest.TestCase):
         self.assertNotIn('bufferA', code_only(frag))
         self.assertNotIn('bufferB', code_only(frag))
 
+    def test_multipixel_buffer_maps_each_read_after_imported_passrefs(self):
+        # A 4x1 state buffer stores one scalar per pixel; reads select the
+        # pixel from the UV. IMPORTED PASSINDEX entries are pass references,
+        # not bundled image files.
+        src = (
+            '/*{"INPUTS": [{"NAME": "speed", "TYPE": "float",'
+            ' "DEFAULT": 2.0, "MIN": 0.0, "MAX": 4.0}],'
+            ' "IMPORTED": {"state": {"PASSINDEX": 0}},'
+            ' "PASSES": [{"TARGET": "state", "PERSISTENT": true,'
+            ' "FLOAT": true, "WIDTH": 2, "HEIGHT": 1},'
+            ' {"TARGET": "finalOutput"}]}*/\n'
+            'void main() {\n'
+            '    if (PASSINDEX == 0) {\n'
+            '        float prev = IMG_THIS_PIXEL(state).r;\n'
+            '        float next = prev + speed * TIMEDELTA;\n'
+            '        if (gl_FragCoord.x < 1.0) {\n'
+            '            gl_FragColor = vec4(next, 0.0, 0.0, 1.0);\n'
+            '        } else {\n'
+            '            gl_FragColor = vec4(next, 0.0, 0.0, 1.0);\n'
+            '        }\n'
+            '    } else {\n'
+            '        float a = IMG_NORM_PIXEL(state, vec2(0.25, 0.5)).r;\n'
+            '        float b = IMG_NORM_PIXEL(state, vec2(0.75, 0.5)).r;\n'
+            '        gl_FragColor = vec4(fract(a), fract(b), 0.0, 1.0);\n'
+            '    }\n'
+            '}\n')
+        report = convert(src, 'ISF', 'multi.fs')
+        code = code_only(report['frag'])
+        self.assertNotIn('IMG_NORM_PIXEL', code)
+        self.assertNotIn('PASSINDEX', code)
+        self.assertRegex(code, r'time\s*\*\s*2\.0')
+
+    def test_vector_easing_local_fragcolor_and_vv_alias(self):
+        src = (
+            '/*{"INPUTS": ['
+            '{"NAME": "rotationX", "TYPE": "float", "DEFAULT": 0.0,'
+            ' "MIN": -1.0, "MAX": 1.0},'
+            '{"NAME": "transitionSpeed", "TYPE": "float", "DEFAULT": 2.0,'
+            ' "MIN": 0.1, "MAX": 10.0}],'
+            ' "PASSES": [{"TARGET": "rotationBuffer", "PERSISTENT": true,'
+            ' "FLOAT": true, "WIDTH": 1, "HEIGHT": 1},'
+            ' {"TARGET": "finalOutput"}]}*/\n'
+            'void main() {\n'
+            '    vec4 fragColor = vec4(0.0);\n'
+            '    float smoothingFactor = min(1.0, TIMEDELTA * transitionSpeed);\n'
+            '    if (PASSINDEX == 0) {\n'
+            '        vec4 prevRotData = IMG_NORM_PIXEL(rotationBuffer, vec2(0.5));\n'
+            '        vec3 prevRot = prevRotData.rgb;\n'
+            '        vec3 targetRot = vec3(rotationX, rotationX, rotationX);\n'
+            '        vec3 newRot = (FRAMEINDEX == 0) ? targetRot\n'
+            '            : prevRot + (targetRot - prevRot) * smoothingFactor;\n'
+            '        fragColor = vec4(newRot, 1.0);\n'
+            '    } else {\n'
+            '        vec3 rot = IMG_NORM_PIXEL(rotationBuffer, vec2(0.5)).rgb;\n'
+            '        vec2 uv = vv_FragNormCoord;\n'
+            '        fragColor = vec4(vec3(rot.x + 0.1 * uv.x), 1.0);\n'
+            '    }\n'
+            '    gl_FragColor = fragColor;\n'
+            '}\n')
+        report = convert(src, 'ISF', 'vec.fs')
+        code = code_only(report['frag'])
+        self.assertNotIn('TIMEDELTA', code)
+        self.assertNotIn('vv_FragNormCoord', code)
+        self.assertIn('srcFragColor', report['frag'])
+        self.assertNotIn('IMG_NORM_PIXEL', code)
+
+    def test_mix_toward_constant_channel_flattens(self):
+        src = (
+            '/*{"INPUTS": ['
+            '{"NAME": "amount", "TYPE": "float", "DEFAULT": 0.5,'
+            ' "MIN": 0.0, "MAX": 1.0},'
+            '{"NAME": "transitionSpeed", "TYPE": "float", "DEFAULT": 2.0,'
+            ' "MIN": 0.1, "MAX": 10.0}],'
+            ' "PASSES": [{"TARGET": "paramBuffer", "PERSISTENT": true,'
+            ' "FLOAT": true, "WIDTH": 1, "HEIGHT": 1},'
+            ' {"TARGET": "finalOutput"}]}*/\n'
+            'void main() {\n'
+            '    if (PASSINDEX == 0) {\n'
+            '        vec4 prev = IMG_NORM_PIXEL(paramBuffer, vec2(0.5));\n'
+            '        vec4 target = vec4(amount, 0.0, 0.0, 1.0);\n'
+            '        gl_FragColor = mix(prev, target,'
+            ' min(1.0, TIMEDELTA * transitionSpeed));\n'
+            '    } else {\n'
+            '        vec4 p = IMG_NORM_PIXEL(paramBuffer, vec2(0.5));\n'
+            '        gl_FragColor = vec4(fract(p.r), p.g, p.b, 1.0);\n'
+            '    }\n'
+            '}\n')
+        report = convert(src, 'ISF', 'const.fs')
+        code = code_only(report['frag'])
+        self.assertNotIn('IMG_NORM_PIXEL', code)
+        self.assertNotIn('TIMEDELTA', code)
+        self.assertIn('transitionSpeed default 2.0', report['frag'])
+
+    def test_isf_audio_input_maps_to_fftex_without_react(self):
+        src = (
+            '/*{"INPUTS": ['
+            '{"NAME": "audio", "TYPE": "audioFFT"},'
+            '{"NAME": "audioSmoothness", "TYPE": "float", "DEFAULT": 1.0,'
+            ' "MIN": 0.0, "MAX": 2.0}],'
+            ' "PASSES": [{"TARGET": "audioBuffer", "PERSISTENT": true,'
+            ' "FLOAT": true, "WIDTH": 1, "HEIGHT": 1},'
+            ' {"TARGET": "finalOutput"}]}*/\n'
+            'void main() {\n'
+            '    if (PASSINDEX == 0) {\n'
+            '        vec4 prev = IMG_NORM_PIXEL(audioBuffer, vec2(0.5));\n'
+            '        float level = texture(audio, vec2(0.1, 0.5)).r;\n'
+            '        float sm = (FRAMEINDEX == 0) ? 0.0\n'
+            '            : mix(prev.r, level,'
+            ' min(1.0, TIMEDELTA * audioSmoothness));\n'
+            '        gl_FragColor = vec4(sm, 0.0, 0.0, 1.0);\n'
+            '    } else {\n'
+            '        float a = IMG_NORM_PIXEL(audioBuffer, vec2(0.5)).r;\n'
+            '        gl_FragColor = vec4(vec3(fract(time * 0.1 + a)), 1.0);\n'
+            '    }\n'
+            '}\n')
+        report = convert(src, 'ISF', 'audio.fs')
+        self.assertNotIn('react', [p['name'] for p in report['params']])
+        self.assertIn('fftTex', code_only(report['frag']))
+        self.assertNotIn('texture(audio', report['frag'])
+        self.assertTrue(any('ISF audio input' in w
+                            for w in report['warnings']),
+                        report['warnings'])
+
     def test_negative_fixture_declines_with_feedback_gate_message(self):
         # The negative fixture keeps a classifiable timeBuffer pass and strips
         # one paramBuffer channel to a geometric decay: no partial flattening.

@@ -15,6 +15,7 @@ Any channel that does not fit one of those classes declines the whole
 conversion with the existing feedback gate message; there is no partial
 flattening.
 """
+import ast
 import re
 
 from .textutil import code_only
@@ -96,14 +97,107 @@ def _strip_outer_parens(text: str) -> str:
     return text
 
 
-def _is_number(text) -> bool:
+def _const_num(text):
+    """Evaluate a constant arithmetic GLSL expression to float, or None."""
     if not isinstance(text, str):
-        return False
-    return bool(_NUM_RE.fullmatch(_strip_outer_parens(text)))
+        return None
+    t = _strip_outer_parens(text)
+    if not t:
+        return None
+    try:
+        node = ast.parse(t, mode='eval')
+    except (SyntaxError, ValueError):
+        return None
+
+    def ev(n):
+        if isinstance(n, ast.Expression):
+            return ev(n.body)
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)):
+            if isinstance(n.value, bool):
+                raise ValueError
+            return float(n.value)
+        if isinstance(n, ast.UnaryOp):
+            v = ev(n.operand)
+            if isinstance(n.op, ast.UAdd):
+                return +v
+            if isinstance(n.op, ast.USub):
+                return -v
+        if isinstance(n, ast.BinOp):
+            a, b = ev(n.left), ev(n.right)
+            if isinstance(n.op, ast.Add):
+                return a + b
+            if isinstance(n.op, ast.Sub):
+                return a - b
+            if isinstance(n.op, ast.Mult):
+                return a * b
+            if isinstance(n.op, ast.Div) and b != 0:
+                return a / b
+        raise ValueError
+
+    try:
+        return ev(node)
+    except (ValueError, ZeroDivisionError, TypeError, OverflowError):
+        return None
+
+
+def _is_number(text) -> bool:
+    return _const_num(text) is not None
 
 
 def _number(text) -> float:
-    return float(_strip_outer_parens(text))
+    return _const_num(text)
+
+
+def _const_vec2(text):
+    """Evaluate a constant vec2/ivec2 to (x, y), or None."""
+    t = _strip_outer_parens(text)
+    shape = _call_shape(t)
+    if shape and shape[0] in ('vec2', 'ivec2', 'uvec2') and \
+            shape[2] == len(t):
+        args = _split_top(shape[1])
+        if len(args) == 1:
+            v = _const_num(args[0])
+            return (v, v) if v is not None else None
+        if len(args) == 2:
+            a, b = _const_num(args[0]), _const_num(args[1])
+            if a is not None and b is not None:
+                return (a, b)
+    return None
+
+
+def _binop_values(left, right, op):
+    """Componentwise arithmetic; broadcast a scalar string over a vector."""
+    if isinstance(left, _Vec) and isinstance(right, _Vec):
+        if len(left.comps) != len(right.comps):
+            raise FlattenDecline('vector length mismatch')
+        return _Vec(['(%s %s %s)' % (a, op, b)
+                     for a, b in zip(left.comps, right.comps)])
+    if isinstance(left, _Vec):
+        return _Vec(['(%s %s %s)' % (a, op, right) for a in left.comps])
+    if isinstance(right, _Vec):
+        return _Vec(['(%s %s %s)' % (left, op, b) for b in right.comps])
+    return '(%s %s %s)' % (left, op, right)
+
+
+def _split_top_binary(expr, ops):
+    """Split at the last top-level binary operator in `ops`, or return None."""
+    depth = 0
+    found = None
+    for i, ch in enumerate(expr):
+        if ch in '([{':
+            depth += 1
+        elif ch in ')]}':
+            depth -= 1
+        elif depth == 0 and ch in ops:
+            if not expr[:i].strip():
+                continue
+            prev = expr[:i].rstrip()
+            if prev and prev[-1] in '+-*/<>=&|!':
+                continue
+            found = i
+    if found is None:
+        return None
+    return expr[:found].strip(), expr[found], expr[found + 1:].strip()
 
 
 def classify_isf_targets(header: dict, inputs: list) -> list:
@@ -197,6 +291,44 @@ def _stmt_end(code, start, end):
     raise FlattenDecline('unterminated statement')
 
 
+def _parse_if_chain(code, pos, end):
+    """Parse an if / else-if / else chain, with or without braces."""
+    i = _skip_ws(code, pos + 2, end)
+    if i >= end or code[i] != '(':
+        raise FlattenDecline('malformed if')
+    p_close = _match_paren(code, i, end)
+    cond = code[i + 1:p_close - 1]
+    b = _skip_ws(code, p_close, end)
+    if b >= end:
+        raise FlattenDecline('malformed if')
+    if code[b] == '{':
+        then_close = _match_brace(code, b, end)
+        then_code = code[b + 1:then_close - 1]
+        next_i = then_close
+    else:
+        then_end = _stmt_end(code, b, end)
+        then_code = code[b:then_end]
+        next_i = then_end
+    j = _skip_ws(code, next_i, end)
+    else_code = None
+    if re.match(r'else\b', code[j:]):
+        k = _skip_ws(code, j + 4, end)
+        if re.match(r'if\b', code[k:]):
+            sub_stmt, sub_end = _parse_if_chain(code, k, end)
+            # keep the nested chain as source so recursion re-parses it
+            else_code = code[k:sub_end]
+            next_i = sub_end
+        elif k < end and code[k] == '{':
+            ec = _match_brace(code, k, end)
+            else_code = code[k + 1:ec - 1]
+            next_i = ec
+        else:
+            k2 = _stmt_end(code, k, end)
+            else_code = code[k:k2]
+            next_i = k2
+    return ('if', cond, then_code, else_code), next_i
+
+
 def _parse_statements(code):
     stmts = []
     i, n = 0, len(code)
@@ -205,26 +337,8 @@ def _parse_statements(code):
         if i >= n:
             break
         if re.match(r'if\b', code[i:]):
-            cond, bo, bc = _parse_if_at(code, i, n)
-            then_code = code[bo + 1:bc - 1]
-            j = _skip_ws(code, bc, n)
-            else_code = None
-            if re.match(r'else\b', code[j:]):
-                j = _skip_ws(code, j + 4, n)
-                if j < n and code[j] == '{':
-                    ec = _match_brace(code, j, n)
-                    else_code = code[j + 1:ec - 1]
-                    j = ec
-                elif re.match(r'if\b', code[j:]):
-                    _, b2, c2 = _parse_if_at(code, j, n)
-                    else_code = code[j:c2]
-                    j = c2
-                else:
-                    j2 = _stmt_end(code, j, n)
-                    else_code = code[j:j2]
-                    j = j2
-            stmts.append(('if', cond, then_code, else_code))
-            i = j
+            stmt, i = _parse_if_chain(code, i, n)
+            stmts.append(stmt)
             continue
         if re.match(r'(for|while|switch|do)\b', code[i:]):
             raise FlattenDecline('loop in accumulator pass')
@@ -361,6 +475,19 @@ def _eval_expr(expr, env, buffer_targets):
     if expr.startswith('(') and _strip_outer_parens(expr) != expr:
         expr = _strip_outer_parens(expr)
 
+    # Binary arithmetic: evaluate componentwise when either side is a vector.
+    # Scalar-only expressions keep the old textual substitution path, so the
+    # emitted mapped expressions are unchanged for the existing fixtures.
+    for ops in ('+-', '*/'):
+        split = _split_top_binary(expr, ops)
+        if split:
+            left_s, op, right_s = split
+            left = _eval_expr(left_s, env, buffer_targets)
+            right = _eval_expr(right_s, env, buffer_targets)
+            if isinstance(left, _Vec) or isinstance(right, _Vec):
+                return _binop_values(left, right, op)
+            return _resolve_expr(expr, env)
+
     shape = _call_shape(expr)
     if shape:
         name, inner, close, _ = shape
@@ -391,6 +518,25 @@ def _eval_expr(expr, env, buffer_targets):
             c = _eval_expr(args[2], env, buffer_targets)
             if isinstance(c, _Vec):
                 raise FlattenDecline('vector mix factor')
+            inputs = env.get('__inputs__') or {}
+            if isinstance(a, _Vec) and isinstance(b, str):
+                b_type = (inputs.get(b, {}).get('TYPE')
+                          if re.fullmatch(r'[A-Za-z_]\w*', b) else None)
+                if b_type and str(b_type).lower() != 'float':
+                    comps = 'xyzw'[:len(a.comps)]
+                    return _Vec(['mix(%s, %s.%s, %s)' % (x, b, comp, c)
+                                 for x, comp in zip(a.comps, comps)])
+                return _Vec(['mix(%s, %s, %s)' % (x, b, c)
+                             for x in a.comps])
+            if isinstance(b, _Vec) and isinstance(a, str):
+                a_type = (inputs.get(a, {}).get('TYPE')
+                          if re.fullmatch(r'[A-Za-z_]\w*', a) else None)
+                if a_type and str(a_type).lower() != 'float':
+                    comps = 'xyzw'[:len(b.comps)]
+                    return _Vec(['mix(%s.%s, %s, %s)' % (a, comp, y, c)
+                                 for y, comp in zip(b.comps, comps)])
+                return _Vec(['mix(%s, %s, %s)' % (a, y, c)
+                             for y in b.comps])
             if isinstance(a, _Vec) and isinstance(b, _Vec):
                 if len(a.comps) != len(b.comps):
                     raise FlattenDecline('mix vector length mismatch')
@@ -426,10 +572,21 @@ def _eval_expr(expr, env, buffer_targets):
             if val is None:
                 raise FlattenDecline('uninitialised local %s' % name)
             if swiz:
-                return _apply_swizzle(val, swiz)
+                if isinstance(val, _Vec):
+                    return _apply_swizzle(val, swiz)
+                if isinstance(val, str) and _IDENT_RE.fullmatch(val):
+                    if len(swiz) == 1:
+                        return '%s.%s' % (val, swiz)
+                    return _Vec(['%s.%s' % (val, ch) for ch in swiz])
+                raise FlattenDecline('swizzle on a scalar')
             return val.copy() if isinstance(val, _Vec) else val
         if swiz is None:
             return name
+        # A swizzle on an input or engine variable is a vector of its
+        # components, so vec4(colorInput.rgb, 1.0) has four components.
+        if len(swiz) == 1:
+            return '%s.%s' % (name, swiz)
+        return _Vec(['%s.%s' % (name, ch) for ch in swiz])
 
     return _resolve_expr(expr, env)
 
@@ -462,16 +619,47 @@ def _eval_declaration(text, env, buffer_targets):
     return True
 
 
+def _eval_condition(cond, mode, env, buffer_targets):
+    c = re.sub(r'\s+', '', cond)
+    if c in ('FRAMEINDEX==0', '0==FRAMEINDEX'):
+        return mode == 'seed'
+    if c in ('FRAMEINDEX!=0', '0!=FRAMEINDEX'):
+        return mode == 'steady'
+    for sep, is_and in (('&&', True), ('||', False)):
+        depth = 0
+        for i, ch in enumerate(cond):
+            if ch in '([{':
+                depth += 1
+            elif ch in ')]}':
+                depth -= 1
+            elif depth == 0 and cond.startswith(sep, i):
+                left = _eval_condition(cond[:i], mode, env, buffer_targets)
+                right = _eval_condition(cond[i + 2:], mode, env,
+                                        buffer_targets)
+                return (left and right) if is_and else (left or right)
+    m = re.fullmatch(r'\s*(.+?)\s*(==|!=|<=|>=|<|>)\s*(.+?)\s*', cond,
+                     re.DOTALL)
+    if m:
+        try:
+            left = _eval_expr(m.group(1), env, buffer_targets)
+            right = _eval_expr(m.group(3), env, buffer_targets)
+        except FlattenDecline:
+            raise FlattenDecline('unhandled branch %r' % cond)
+        if isinstance(left, _Vec) or isinstance(right, _Vec):
+            raise FlattenDecline('unhandled branch %r' % cond)
+        lv, rv = _const_num(left), _const_num(right)
+        if lv is None or rv is None:
+            raise FlattenDecline('unhandled branch %r' % cond)
+        op = m.group(2)
+        return {'==': lv == rv, '!=': lv != rv, '<': lv < rv,
+                '<=': lv <= rv, '>': lv > rv, '>=': lv >= rv}[op]
+    raise FlattenDecline('unhandled branch %r' % cond)
+
+
 def _run_statements(stmts, env, mode, buffer_targets):
     for st in stmts:
         if st[0] == 'if':
-            cond = re.sub(r'\s+', '', st[1])
-            if cond in ('FRAMEINDEX==0', '0==FRAMEINDEX'):
-                take_then = (mode == 'seed')
-            elif cond in ('FRAMEINDEX!=0', '0!=FRAMEINDEX'):
-                take_then = (mode == 'steady')
-            else:
-                raise FlattenDecline('unhandled branch %r' % st[1])
+            take_then = _eval_condition(st[1], mode, env, buffer_targets)
             code = st[2] if take_then else st[3]
             if code is not None:
                 _run_statements(_parse_statements(code), env, mode,
@@ -485,29 +673,56 @@ def _run_statements(stmts, env, mode, buffer_targets):
         if re.match(r'(return|break|continue|discard)\b', text):
             continue
         text = _select_frame_ternary(text, mode)
-        if _eval_declaration(text, env, buffer_targets):
-            continue
         am = re.fullmatch(
             r'([A-Za-z_]\w*)(?:\s*\.\s*([rgbaxyzw]+))?\s*'
             r'(\+=|-=|=)\s*(.+)', text, re.DOTALL)
-        if not am:
-            raise FlattenDecline('unrecognised statement %r'
-                                 % ' '.join(text.split())[:80])
-        name, swiz, op, rhs = (am.group(1), am.group(2), am.group(3),
-                               am.group(4))
-        val = _eval_expr(rhs, env, buffer_targets)
+        is_assign = am is not None
+        try:
+            if not is_assign and _eval_declaration(text, env, buffer_targets):
+                continue
+            if not is_assign:
+                raise FlattenDecline('unrecognised statement %r'
+                                     % ' '.join(text.split())[:80])
+            name, swiz, op, rhs = (am.group(1), am.group(2), am.group(3),
+                                   am.group(4))
+            val = _eval_expr(rhs, env, buffer_targets)
+        except FlattenDecline as exc:
+            # A dead local computed from an uninitialised local (a source
+            # slip in e.g. IM-EthernalWaves-Star) is not stored in the
+            # accumulator output; keep it unknown rather than declining unless
+            # the output channel itself depends on it.
+            if 'uninitialised local' in str(exc):
+                dm = re.match(
+                    r'^(?:(?:const|highp|mediump|lowp)\s+)*'
+                    r'(?:float|int|bool|vec[234]|mat[234])\s+([A-Za-z_]\w*)',
+                    text)
+                if dm and dm.group(1) != 'gl_FragColor':
+                    env[dm.group(1)] = None
+                    continue
+                if is_assign and am.group(1) != 'gl_FragColor':
+                    env[am.group(1)] = None
+                    continue
+            raise
         if op in ('+=', '-='):
-            if not isinstance(val, str):
-                raise FlattenDecline('compound vector assignment')
             base = env.get(name)
             if swiz:
                 cur = _apply_swizzle(base, swiz)
             else:
                 cur = base
-            if not isinstance(cur, str):
-                raise FlattenDecline('compound assignment on unset value')
-            sign = '+' if op == '+=' else '-'
-            val = '(%s %s %s)' % (cur, sign, val)
+            if isinstance(cur, _Vec) or isinstance(val, _Vec):
+                if isinstance(cur, _Vec) and isinstance(val, _Vec):
+                    val = _binop_values(cur, val, '+' if op == '+=' else '-')
+                else:
+                    raise FlattenDecline('compound vector assignment')
+            else:
+                if not isinstance(cur, str):
+                    raise FlattenDecline('compound assignment on unset value')
+                sign = '+' if op == '+=' else '-'
+                val = '(%s %s %s)' % (cur, sign, val)
+            if swiz:
+                swiz = None
+                env[name] = val
+                continue
         if swiz:
             base = env.get(name)
             if not isinstance(base, _Vec):
@@ -525,14 +740,27 @@ def _run_statements(stmts, env, mode, buffer_targets):
             env[name] = val.copy() if isinstance(val, _Vec) else val
 
 
-def _evaluate_block(block_code, mode, buffer_targets, base_env=None):
+def _evaluate_block(block_code, mode, buffer_targets, base_env=None,
+                    pixel=None, inputs_by_name=None):
     env = {}
     if base_env:
         env = {k: (v.copy() if isinstance(v, _Vec) else v)
-               for k, v in base_env.items()}
+               for k, v in base_env.items() if k != '__inputs__'}
+    if inputs_by_name is not None:
+        env['__inputs__'] = inputs_by_name
+    if pixel is not None:
+        px, py = pixel
+        env['gl_FragCoord'] = _Vec([_fmt_num(px + 0.5), _fmt_num(py + 0.5),
+                                    '0.0', '1.0'])
     _run_statements(_parse_statements(block_code), env, mode,
                     buffer_targets)
     out = env.get('gl_FragColor')
+    if not isinstance(out, _Vec) or len(out.comps) != 4:
+        # Some templates write a local `fragColor` and assign gl_FragColor
+        # once after the PASSINDEX chain.
+        local = env.get('fragColor')
+        if isinstance(local, _Vec) and len(local.comps) == 4:
+            out = local
     if not isinstance(out, _Vec) or len(out.comps) != 4:
         raise FlattenDecline('accumulator pass does not write gl_FragColor '
                              'as a vec4')
@@ -578,7 +806,194 @@ def _scan_pass_branches(code, start, end):
     return explicit, else_block
 
 
-def _classify_channel(st, sd, target, idx, inputs_by_name):
+def _input_ref(expr, inputs_by_name):
+    """Return the canonical input reference for `expr`, or None.
+
+    Accepts a scalar input name, or a component swizzle of a non-scalar input
+    such as `mainLightColor.rgb`'s components `mainLightColor.r`.
+    """
+    t = _strip_outer_parens(expr)
+    if t in inputs_by_name:
+        return t
+    m = re.fullmatch(r'([A-Za-z_]\w*)\s*\.\s*([rgbaxyzw]+)', t)
+    if m and m.group(1) in inputs_by_name:
+        return '%s.%s' % (m.group(1), m.group(2))
+    return None
+
+
+def _base_input(name):
+    return name.split('.', 1)[0]
+
+
+def _substitute_markers(expr, buffer_map):
+    """Replace flattened-buffer markers with their mapped expressions."""
+    if not buffer_map or not isinstance(expr, str):
+        return expr
+    by_safe = {}
+    for target, pmap in buffer_map.items():
+        exprs = pmap.get((0, 0))
+        if exprs is None and pmap:
+            exprs = next(iter(pmap.values()))
+        if exprs is not None:
+            by_safe[_safe_target(target)] = exprs
+
+    def repl(m):
+        exprs = by_safe.get(m.group(1))
+        idx = int(m.group(2))
+        if exprs is None or idx >= len(exprs) or exprs[idx] is None:
+            return m.group(0)
+        return '(%s)' % exprs[idx]
+
+    return re.sub(r'__BUF_([A-Za-z0-9_]+)_(\d+)__', repl, expr)
+
+
+def _split_top_all(text, sep):
+    parts, cur, depth = [], '', 0
+    for ch in text:
+        if ch in '([{':
+            depth += 1
+        elif ch in ')]}':
+            depth -= 1
+        if ch == sep and depth == 0:
+            parts.append(cur)
+            cur = ''
+        else:
+            cur += ch
+    parts.append(cur)
+    return parts
+
+
+def _is_marker_text(text, target, idx=None):
+    t = _strip_outer_parens(text)
+    if idx is None:
+        return bool(_marker_re(target).fullmatch(t))
+    return t == _marker(target, idx)
+
+
+def _linear_easing(st_clean, target, idx, inputs_by_name):
+    """Parse `prev + (target - prev) * factor` as an easing channel."""
+    split = _split_top_binary(st_clean, '+-')
+    if not split:
+        return None
+    left, op, right = split
+    if op != '+':
+        return None
+    if not _is_marker_text(left, target, idx):
+        return None
+    term = _strip_outer_parens(right)
+    factors = [f.strip() for f in _split_top_all(term, '*')]
+    if len(factors) != 2:
+        return None
+    diff_idx = None
+    for i, f in enumerate(factors):
+        fs = _strip_outer_parens(f)
+        minus = _split_top_binary(fs, '+-')
+        if minus and minus[1] == '-':
+            a, b = minus[0], minus[2]
+            if (_is_marker_text(b, target, idx)
+                    and _input_ref(a, inputs_by_name)):
+                diff_idx = i
+                target_ref = _input_ref(a, inputs_by_name)
+                break
+    if diff_idx is None:
+        return None
+    factor = _strip_outer_parens(factors[1 - diff_idx])
+    if not re.search(r'\bTIMEDELTA\b', factor):
+        raise FlattenDecline('easing factor is not a frame-delta expression')
+    return target_ref, factor
+
+
+def _integration_rate(st_clean, target, idx):
+    """Return the rate expression from `prev + rate * TIMEDELTA`, or None."""
+    split = _split_top_binary(st_clean, '+-')
+    if not split:
+        return None
+    left, op, right = split
+    if op != '+':
+        return None
+    if _is_marker_text(left, target, idx):
+        term = right
+    elif _is_marker_text(right, target, idx):
+        term = left
+    else:
+        return None
+    term = _strip_outer_parens(term)
+    factors = [f.strip() for f in _split_top_all(term, '*')]
+    td = [i for i, f in enumerate(factors)
+          if re.fullmatch(r'\(?\s*TIMEDELTA\s*\)?', f.strip())]
+    if len(td) != 1:
+        return None
+    rest = [f.strip() for i, f in enumerate(factors) if i != td[0]]
+    if not rest:
+        return None
+    return ' * '.join('(%s)' % _strip_outer_parens(f) for f in rest)
+
+
+def _rate_input_ref(ref, inputs_by_name):
+    """Return (mapped_expr, input_name) for an integration rate input.
+
+    Speed-style names stay as references (the generator bakes them per rule
+    4). A rate input whose name lacks a speed keyword is semantically a speed
+    too (e.g. timeScale, viewRotationFactorInput), so bake its default literal
+    here and let the unused knob be dropped.
+    """
+    base = _base_input(ref)
+    if _is_speed_name(base):
+        return ref, base
+    raw = inputs_by_name.get(base, {}).get('DEFAULT')
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        return _fmt_num(float(raw)), base
+    return None
+
+
+def _classify_rate(rate, target, idx, inputs_by_name, buffer_map):
+    """Classify an integration rate; returns (expression, detail)."""
+    rate = _strip_outer_parens(_substitute_markers(rate, buffer_map))
+    shape = _call_shape(rate)
+    if shape and shape[0] == 'mix' and shape[2] == len(rate):
+        args = _split_top(shape[1])
+        if len(args) == 3:
+            a, b, c = [x.strip() for x in args]
+            ref = _input_ref(b, inputs_by_name)
+            if _is_marker_text(a, target) and ref:
+                mapped = _rate_input_ref(ref, inputs_by_name)
+                if not mapped:
+                    raise FlattenDecline(
+                        '%s channel %d rate does not ease toward a '
+                        'speed-style input' % (target, idx))
+                if not re.search(r'\bTIMEDELTA\b', c):
+                    raise FlattenDecline('integration rate factor is not a '
+                                         'frame-delta expression')
+                return mapped[0], ('speed', mapped[0], c, mapped[1])
+    ref = _input_ref(rate, inputs_by_name)
+    if ref:
+        mapped = _rate_input_ref(ref, inputs_by_name)
+        if mapped:
+            return mapped[0], ('speed', mapped[0], None, mapped[1])
+    if ('__BUF_' not in rate
+            and not re.search(r'\b(TIMEDELTA|FRAMEINDEX|PASSINDEX)\b',
+                              rate)
+            and re.fullmatch(r'[A-Za-z0-9_.\s+\-*/()]+', rate)):
+        tokens = re.findall(r'[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)?', rate)
+        speed_found = []
+        for tok in tokens:
+            base = _base_input(tok)
+            if base in inputs_by_name:
+                if _is_speed_name(base):
+                    speed_found.append(base)
+            elif base in ('min', 'max', 'clamp', 'abs'):
+                continue
+            else:
+                raise FlattenDecline('%s channel %d rate does not ease '
+                                     'toward a speed-style input'
+                                     % (target, idx))
+        if speed_found:
+            return rate, ('rate', rate, None, speed_found)
+    raise FlattenDecline('%s channel %d rate does not ease toward '
+                         'a speed-style input' % (target, idx))
+
+
+def _classify_channel(st, sd, target, idx, inputs_by_name, buffer_map=None):
     """Return (kind, expression, detail) for one accumulator channel."""
     marker_re = _marker_re(target, idx)
     st_clean = _strip_outer_parens(st) if isinstance(st, str) else st
@@ -598,50 +1013,57 @@ def _classify_channel(st, sd, target, idx, inputs_by_name):
         if len(args) == 3:
             a, b, c = [x.strip() for x in args]
             if marker_re.fullmatch(_strip_outer_parens(a)):
-                b_clean = _strip_outer_parens(b)
-                if b_clean in inputs_by_name:
+                b_clean = _input_ref(b, inputs_by_name)
+                if b_clean:
                     if not re.search(r'\bTIMEDELTA\b', c):
                         raise FlattenDecline('easing factor is not a '
                                              'frame-delta expression')
                     return 'easing', b_clean, ('factor', c)
+                b_expr = _strip_outer_parens(b)
+                if (re.search(r'\bfftTex\b', b_expr)
+                        and '__BUF_' not in b_expr
+                        and not re.search(
+                            r'\b(FRAMEINDEX|TIMEDELTA|PASSINDEX)\b', b_expr)
+                        and re.fullmatch(r'[A-Za-z0-9_.\s,+\-*/()]+',
+                                         b_expr)):
+                    if not re.search(r'\bTIMEDELTA\b', c):
+                        raise FlattenDecline('easing factor is not a '
+                                             'frame-delta expression')
+                    return 'easing', b_expr, ('factor', c)
+                if _is_number(b):
+                    if not re.search(r'\bTIMEDELTA\b', c):
+                        raise FlattenDecline('easing factor is not a '
+                                             'frame-delta expression')
+                    return 'constant', _strip_outer_parens(b), ('factor', c)
+
+    # A constant expression over baked (non-float) inputs is a constant
+    # channel after the input substitution (e.g. float(colorPalette)).
+    if '__BUF_' not in st_clean:
+        toks = [t for t in re.findall(r'[A-Za-z_]\w*', st_clean)
+                if t not in ('float', 'int', 'bool', 'vec2', 'vec3', 'vec4',
+                             'min', 'max', 'clamp', 'abs')]
+        if toks and all(_base_input(t) in inputs_by_name
+                        and str(inputs_by_name[_base_input(t)].get(
+                            'TYPE', 'float')).lower() != 'float'
+                        for t in toks):
+            return 'constant', st_clean, None
+
+    # easing channel written out: prev + (input - prev) * factor
+    linear = _linear_easing(st_clean, target, idx, inputs_by_name)
+    if linear is not None:
+        target_ref, factor = linear
+        return 'easing', target_ref, ('factor', factor)
 
     # integration channel: prev_channel + rate * TIMEDELTA
-    integ = None
-    marker = re.escape(_marker(target, idx))
-    for pat in (
-            r'^%s\s*\+\s*(.+?)\s*\*\s*TIMEDELTA$' % marker,
-            r'^%s\s*\+\s*TIMEDELTA\s*\*\s*(.+)$' % marker,
-            r'^(.+?)\s*\*\s*TIMEDELTA\s*\+\s*%s$' % marker,
-            r'^TIMEDELTA\s*\*\s*(.+?)\s*\+\s*%s$' % marker):
-        m = re.fullmatch(pat, st_clean)
-        if m:
-            integ = m.group(1).strip()
-            break
-    if integ is not None:
-        integ = _strip_outer_parens(integ)
-        speed_input = None
-        factor = None
-        shape = _call_shape(integ)
-        if shape and shape[0] == 'mix' and shape[2] == len(integ):
-            args = _split_top(shape[1])
-            if len(args) == 3:
-                a, b, c = [x.strip() for x in args]
-                a_clean = _strip_outer_parens(a)
-                if (_marker_re(target).fullmatch(a_clean)
-                        and b in inputs_by_name
-                        and _is_speed_name(b)):
-                    speed_input = b
-                    factor = c
-        elif integ in inputs_by_name and _is_speed_name(integ):
-            speed_input = integ
-        if speed_input is None:
-            raise FlattenDecline('%s channel %d rate does not ease toward '
-                                 'a speed-style input' % (target, idx))
-        if factor is not None and not re.search(r'\bTIMEDELTA\b', factor):
-            raise FlattenDecline('integration rate factor is not a '
-                                 'frame-delta expression')
-        return 'integration', '(TIME * %s)' % speed_input, (
-            'speed', speed_input, factor)
+    rate = _integration_rate(st_clean, target, idx)
+    if rate is not None:
+        speed_expr, detail = _classify_rate(
+            rate, target, idx, inputs_by_name, buffer_map)
+        if ' * ' in speed_expr or '/' in speed_expr:
+            mapped = '(TIME * (%s))' % speed_expr
+        else:
+            mapped = '(TIME * %s)' % speed_expr
+        return 'integration', mapped, detail
 
     raise FlattenDecline('%s channel %d is neither easing nor integration'
                          % (target, idx))
@@ -658,9 +1080,13 @@ def _factor_inputs(factor, inputs_by_name):
 def _seed_transient(target, idx, kind, mapped, sd, detail, inputs_by_name):
     """Describe a dropped first-frame seed value when it differs from time 0."""
     letter = 'rgba'[idx]
+    base = _base_input(mapped) if isinstance(mapped, str) else mapped
+    entry = inputs_by_name.get(base, {})
+    raw_default = entry.get('DEFAULT', 0.0)
+    default = (float(raw_default) if isinstance(raw_default, (int, float))
+               and not isinstance(raw_default, bool) else None)
     if kind == 'easing':
-        default = float(inputs_by_name[mapped].get('DEFAULT', 0.0))
-        if _is_number(sd):
+        if default is not None and _is_number(sd):
             seed = _number(sd)
             if abs(seed - default) > 1e-9:
                 return ('%s channel %s seeded at %s, source default %s = %s'
@@ -668,10 +1094,12 @@ def _seed_transient(target, idx, kind, mapped, sd, detail, inputs_by_name):
                            _fmt_num(default)))
         elif isinstance(sd, str) and _strip_outer_parens(sd) not in (
                 mapped, '', '0.0', '0'):
-            if _IDENT_RE.fullmatch(_strip_outer_parens(sd)):
-                other = _strip_outer_parens(sd)
-                if other in inputs_by_name:
-                    od = float(inputs_by_name[other].get('DEFAULT', 0.0))
+            other = _strip_outer_parens(sd)
+            if other in inputs_by_name and default is not None:
+                od_raw = inputs_by_name[other].get('DEFAULT', 0.0)
+                if isinstance(od_raw, (int, float)) and \
+                        not isinstance(od_raw, bool):
+                    od = float(od_raw)
                     if abs(od - default) > 1e-9:
                         return ('%s channel %s seeded at %s default %s, '
                                 'source default %s = %s'
@@ -736,19 +1164,9 @@ def _deviations_comment(smoothing_names, speed_names, transients,
     return '\n'.join(lines) + '\n\n'
 
 
-def _const_uv(uv_text):
-    text = _strip_outer_parens(uv_text)
-    shape = _call_shape(text)
-    if shape and shape[0] in ('vec2', 'vec3', 'vec4',
-                              'ivec2', 'ivec3', 'ivec4') and \
-            shape[2] == len(text):
-        args = _split_top(shape[1])
-        return all(_is_number(a) for a in args)
-    return _is_number(text)
-
-
-def _rewrite_final_reads(final_text, buffer_map):
+def _rewrite_final_reads(final_text, buffer_map, buffer_sizes=None):
     code = code_only(final_text)
+    buffer_sizes = buffer_sizes or {}
     out = []
     i = 0
     pat = re.compile(r'\b(IMG_NORM_PIXEL|IMG_THIS_PIXEL|IMG_PIXEL)\s*\(')
@@ -767,10 +1185,29 @@ def _rewrite_final_reads(final_text, buffer_map):
             out.append(final_text[m.start():close])
             i = close
             continue
-        if m.group(1) != 'IMG_THIS_PIXEL':
-            if len(args) < 2 or not _const_uv(args[1]):
+        w, h = buffer_sizes.get(target, (1, 1))
+        if m.group(1) == 'IMG_THIS_PIXEL':
+            if (w, h) != (1, 1):
                 raise FlattenDecline('buffer read is not a whole-pixel read')
-        exprs = buffer_map[target]
+            pixel = (0, 0)
+        else:
+            if len(args) < 2:
+                raise FlattenDecline('buffer read is not a whole-pixel read')
+            coords = _const_vec2(args[1])
+            if coords is None:
+                raise FlattenDecline('buffer read is not a whole-pixel read')
+            cx, cy = coords
+            if m.group(1) == 'IMG_NORM_PIXEL':
+                px = max(0, min(w - 1, int(cx * w)))
+                py = max(0, min(h - 1, int(cy * h)))
+            else:
+                px = max(0, min(w - 1, int(cx)))
+                py = max(0, min(h - 1, int(cy)))
+            pixel = (px, py)
+        pmap = buffer_map[target]
+        exprs = pmap.get(pixel)
+        if exprs is None:
+            raise FlattenDecline('buffer read is not a whole-pixel read')
         out.append('vec4(%s)' % ', '.join(exprs))
         i = close
     return ''.join(out)
@@ -838,6 +1275,146 @@ def _find_main(code):
     return open_idx, close
 
 
+def _helper_return_expr(block, mode):
+    """Return the chosen return expression of a simple frame-branch helper."""
+    try:
+        stmts = _parse_statements(block)
+    except FlattenDecline:
+        return None
+
+    def walk(sts):
+        for st in sts:
+            if st[0] == 'if':
+                cond = re.sub(r'\s+', '', st[1])
+                if cond in ('FRAMEINDEX==0', '0==FRAMEINDEX'):
+                    if mode == 'seed':
+                        r = walk(_parse_statements(st[2]))
+                        if r is not None:
+                            return r
+                    if st[3] is not None:
+                        r = walk(_parse_statements(st[3]))
+                        if r is not None:
+                            return r
+                    continue
+                if cond in ('FRAMEINDEX!=0', '0!=FRAMEINDEX'):
+                    if mode == 'steady':
+                        r = walk(_parse_statements(st[2]))
+                        if r is not None:
+                            return r
+                    if st[3] is not None:
+                        r = walk(_parse_statements(st[3]))
+                        if r is not None:
+                            return r
+                    continue
+                return None
+            if st[0] == 'stmt':
+                text = st[1].strip()
+                if text.startswith('return'):
+                    return text[6:].strip().rstrip(';').strip()
+        return None
+
+    return walk(stmts)
+
+
+def _collect_simple_helpers(code):
+    """Collect scalar/vector helpers with a FRAMEINDEX seed/steady return."""
+    helpers = {}
+    pat = re.compile(
+        r'\b(?:float|vec[234])\s+([A-Za-z_]\w*)\s*\(([^()]*)\)\s*\{')
+    for m in list(pat.finditer(code)):
+        name = m.group(1)
+        if name in ('main', 'if', 'for', 'while'):
+            continue
+        open_idx = code.find('{', m.end() - 1)
+        try:
+            close = _match_brace(code, open_idx, len(code))
+        except FlattenDecline:
+            continue
+        block = code[open_idx + 1:close - 1]
+        params = []
+        ok = True
+        for part in _split_top(m.group(2)):
+            part = part.strip()
+            if not part:
+                continue
+            pm = re.search(r'([A-Za-z_]\w*)\s*$', part)
+            if not pm:
+                ok = False
+                break
+            params.append(pm.group(1))
+        if not ok:
+            continue
+        seed = _helper_return_expr(block, 'seed')
+        steady = _helper_return_expr(block, 'steady')
+        if seed and steady:
+            helpers[name] = (params, seed, steady)
+    return helpers
+
+
+def _expand_helper_calls(code, helpers, mode):
+    if not helpers:
+        return code
+    pat = re.compile(r'(?<![\w.])([A-Za-z_]\w*)\s*\(')
+    for _ in range(20):
+        changed = False
+        pos = 0
+        while True:
+            m = pat.search(code, pos)
+            if not m:
+                break
+            name = m.group(1)
+            if name not in helpers:
+                pos = m.start() + 1
+                continue
+            open_idx = code.find('(', m.start())
+            try:
+                close = _match_paren(code, open_idx, len(code))
+            except FlattenDecline:
+                pos = m.start() + 1
+                continue
+            args = _split_top(code[open_idx + 1:close - 1])
+            params, seed, steady = helpers[name]
+            if len(args) != len(params):
+                pos = m.start() + 1
+                continue
+            expr = seed if mode == 'seed' else steady
+            for param, arg in zip(params, args):
+                expr = re.sub(r'\b' + re.escape(param) + r'\b',
+                              '(' + arg.strip() + ')', expr)
+            code = code[:m.start()] + '(' + expr + ')' + code[close:]
+            changed = True
+            pos = m.start()
+        if not changed:
+            break
+    return code
+
+
+def _host_var_spans(prelude_code):
+    """Spans (and declared names) of prelude statements using host frame vars."""
+    spans = []
+    names = set()
+    i, n = 0, len(prelude_code)
+    while i < n:
+        while i < n and prelude_code[i].isspace():
+            i += 1
+        if i >= n:
+            break
+        try:
+            j = _stmt_end(prelude_code, i, n)
+        except FlattenDecline:
+            break
+        text = prelude_code[i:j]
+        if re.search(r'\b(FRAMEINDEX|TIMEDELTA|PASSINDEX)\b', text):
+            spans.append((i, j))
+            dm = re.match(
+                r'\s*(?:const\s+)?(?:float|int|bool|vec[234])\s+'
+                r'([A-Za-z_]\w*)', text)
+            if dm:
+                names.add(dm.group(1))
+        i = j
+    return spans, names
+
+
 def _eval_prelude(prelude_code, mode, buffer_targets):
     """Evaluate simple declarations before the PASSINDEX chain (e.g. a shared
     smoothing factor); statements the evaluator cannot handle are skipped,
@@ -886,8 +1463,10 @@ def flatten_scalar_accumulators(body, header, buffers):
     prelude_code = code[main_open + 1:chain_start]
     prelude_seed = _eval_prelude(prelude_code, 'seed', buffer_targets)
     prelude_steady = _eval_prelude(prelude_code, 'steady', buffer_targets)
+    helpers = _collect_simple_helpers(code)
 
     buffer_map = {}
+    buffer_sizes = {}
     smoothing_names = set()
     speed_names = set()
     transients = []
@@ -899,32 +1478,55 @@ def flatten_scalar_accumulators(body, header, buffers):
         rec = explicit.get(pidx)
         if rec is None:
             raise FlattenDecline('no PASSINDEX branch for buffer %s' % target)
+        w = pentry.get('WIDTH', 1) or 1
+        h = pentry.get('HEIGHT', 1) or 1
+        buffer_sizes[target] = (int(w), int(h))
         block_code = code[rec['open'] + 1:rec['close'] - 1]
-        steady = _evaluate_block(block_code, 'steady', buffer_targets,
-                                 prelude_steady)
-        seed = _evaluate_block(block_code, 'seed', buffer_targets,
-                               prelude_seed)
-        exprs = []
-        for idx in range(4):
-            st = steady.comps[idx]
-            sd = seed.comps[idx]
-            kind, mapped, detail = _classify_channel(
-                st, sd, target, idx, inputs_by_name)
-            exprs.append(mapped)
-            if kind == 'easing':
-                smoothing_names |= _factor_inputs(
-                    detail[1] if detail else '', inputs_by_name)
-                if _is_speed_name(mapped):
-                    speed_names.add(mapped)
-            elif kind == 'integration':
-                speed_name, factor = detail[1], detail[2]
-                speed_names.add(speed_name)
-                smoothing_names |= _factor_inputs(factor, inputs_by_name)
-            t = _seed_transient(target, idx, kind, mapped, sd, detail,
-                                inputs_by_name)
-            if t:
-                transients.append(t)
-        buffer_map[target] = exprs
+        steady_block = _expand_helper_calls(block_code, helpers, 'steady')
+        seed_block = _expand_helper_calls(block_code, helpers, 'seed')
+        pmap = {}
+        for py in range(int(h)):
+            for px in range(int(w)):
+                steady = _evaluate_block(
+                    steady_block, 'steady', buffer_targets, prelude_steady,
+                    pixel=(px, py), inputs_by_name=inputs_by_name)
+                seed = _evaluate_block(
+                    seed_block, 'seed', buffer_targets, prelude_seed,
+                    pixel=(px, py), inputs_by_name=inputs_by_name)
+                exprs = []
+                for idx in range(4):
+                    st = steady.comps[idx]
+                    sd = seed.comps[idx]
+                    kind, mapped, detail = _classify_channel(
+                        st, sd, target, idx, inputs_by_name, buffer_map)
+                    exprs.append(mapped)
+                    if kind == 'easing':
+                        smoothing_names |= _factor_inputs(
+                            detail[1] if detail else '', inputs_by_name)
+                        if _is_speed_name(_base_input(mapped)):
+                            speed_names.add(_base_input(mapped))
+                    elif kind == 'constant' and detail:
+                        smoothing_names |= _factor_inputs(
+                            detail[1] if detail else '', inputs_by_name)
+                    elif kind == 'integration':
+                        speed_expr = detail[1]
+                        factor = detail[2] if len(detail) > 2 else None
+                        if detail[0] == 'rate':
+                            for nm in detail[3]:
+                                speed_names.add(nm)
+                        else:
+                            nm = detail[3] if len(detail) > 3 else speed_expr
+                            if nm in inputs_by_name:
+                                speed_names.add(nm)
+                        if factor:
+                            smoothing_names |= _factor_inputs(
+                                factor, inputs_by_name)
+                    t = _seed_transient(target, idx, kind, mapped, sd,
+                                        detail, inputs_by_name)
+                    if t:
+                        transients.append(t)
+                pmap[(px, py)] = exprs
+        buffer_map[target] = pmap
 
     # Every speed-style header input is baked (rule 4) whether it is an
     # integration rate or an eased speed channel; list it unless the smoothing
@@ -933,15 +1535,46 @@ def flatten_scalar_accumulators(body, header, buffers):
                      if _is_speed_name(name)} - smoothing_names)
 
     final_text = body[final_rec['open'] + 1:final_rec['close'] - 1]
-    final_text = _rewrite_final_reads(final_text, buffer_map)
+    final_text = _rewrite_final_reads(final_text, buffer_map, buffer_sizes)
     if buffer_targets & set(re.findall(
             r'\bIMG_(?:NORM_PIXEL|THIS_PIXEL|PIXEL)\s*\(\s*(\w+)',
             code_only(final_text))):
         raise FlattenDecline('unreplaced buffer read in final pass')
 
-    main_body = (body[main_open + 1:chain_start] + final_text
+    prelude_text = body[main_open + 1:chain_start]
+    spans, removed_vars = _host_var_spans(prelude_code)
+    for s, e in reversed(spans):
+        prelude_text = prelude_text[:s] + prelude_text[e:]
+    final_code = code_only(final_text)
+    for var in removed_vars:
+        if re.search(r'\b' + re.escape(var) + r'\b', final_code):
+            raise FlattenDecline('host frame variable survives flattening')
+
+    main_body = (prelude_text + final_text
                  + body[chain_end:main_close - 1])
     new_body = body[:main_open + 1] + main_body + body[main_close - 1:]
+
+    # A helper that read host frame variables was inlined into the deleted
+    # accumulator passes; drop its definition when the final pass no longer
+    # calls it, otherwise host variables would survive in the output.
+    for name in list(helpers):
+        new_code = code_only(new_body)
+        pat = re.compile(
+            r'\b(?:float|vec[234])\s+' + re.escape(name)
+            + r'\s*\([^()]*\)\s*\{')
+        m = pat.search(new_code)
+        if not m:
+            continue
+        open_idx = new_code.find('{', m.end() - 1)
+        close = _match_brace(new_code, open_idx, len(new_code))
+        if not re.search(r'\b(FRAMEINDEX|TIMEDELTA|PASSINDEX)\b',
+                         new_code[m.start():close]):
+            continue
+        outside = new_code[:m.start()] + new_code[close:]
+        if re.search(r'(?<![\w.])' + re.escape(name) + r'\s*\(', outside):
+            raise FlattenDecline('host frame variable survives flattening')
+        new_body = new_body[:m.start()] + new_body[close:]
+
     new_body = _rename_parameter_shadows(new_body, set(inputs_by_name))
     if re.search(r'\b(FRAMEINDEX|TIMEDELTA|PASSINDEX)\b',
                  code_only(new_body)):
