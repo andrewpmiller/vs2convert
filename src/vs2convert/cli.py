@@ -44,8 +44,8 @@ Pass metadata:
   --meta FILE                     explicit JSON file
   <stem>.stmeta.json beside the source (or a lone *.stmeta.json in its dir)
   an inline /*{...}*/ JSON block (the first comment block in the source)
-  Precedence: --meta, then sidecar, then inline. Only Shadertoy and
-  PlainGLSL sources consult it; ISF and GLSLSandbox ignore it.
+  Precedence: --meta, then sidecar, then inline. Shadertoy, PlainGLSL
+  and GLSLSandbox sources consult it; ISF ignores it.
 
 Examples:
   vs2convert shader.fs                    # writes shader.frag beside it
@@ -107,7 +107,7 @@ Examples:
         fmt = detect_format(source).get("format")
     except Exception:
         fmt = None
-    if fmt in ("Shadertoy", "PlainGLSL"):
+    if fmt in ("Shadertoy", "PlainGLSL", "GLSLSandbox"):
         try:
             meta, meta_from = load_meta(
                 str(source_path) if source_path else None, source, args.meta)
@@ -117,7 +117,8 @@ Examples:
         if meta:
             r.step("pass metadata from %s" % meta_from)
     elif args.meta:
-        r.note("ignoring --meta: only Shadertoy sources use pass metadata")
+        r.note("ignoring --meta: only Shadertoy, PlainGLSL and "
+               "GLSLSandbox sources use metadata")
 
     # --- convert --------------------------------------------------------------
     r.step("converting")

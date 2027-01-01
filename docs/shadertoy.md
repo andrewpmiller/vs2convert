@@ -45,7 +45,7 @@ tool does not look at later blocks.
 
 ## The sidecar
 
-The only key that changes the safety verdict is `channels`:
+The key that changes the safety verdict is `channels`:
 
 ```json
 {
@@ -57,6 +57,24 @@ The only key that changes the safety verdict is `channels`:
 
 `sampler` is the important field. `source` is free text and only appears in
 the confirmation message.
+
+Optional provenance keys credit the source author in the converted manifest
+and body:
+
+```json
+{
+  "author": "Ada Lovelace",
+  "credit": "after a shader by Charles Babbage",
+  "license": "CC BY 4.0",
+  "url": "https://example.com/shader"
+}
+```
+
+`author` (or `credit` when `author` is absent) becomes the manifest `author`
+verbatim; `url` becomes the manifest `url`. `license` and the credit are also
+written as comments after the manifest, along with the converting tool name.
+With none of these keys the manifest `author` is empty — the converter never
+claims authorship.
 
 The inline form is the same JSON in a `/*{ ... }*/` block anywhere in
 the `.shadertoy` file. It does not have to sit at the top. The tool
@@ -100,10 +118,9 @@ Two rules hold regardless of the sidecar:
 
 ## Scope
 
-Metadata is consulted only for Shadertoy-style sources and PlainGLSL
-sources. ISF and GLSLSandbox sources ignore it. `--meta` on one of
-those is ignored with a warning. The tool does not load a sidecar beside
-one.
+Metadata is consulted for Shadertoy-style, PlainGLSL and GLSLSandbox
+sources. ISF sources ignore it. `--meta` on an ISF source is ignored with a
+warning. The tool does not load a sidecar beside an ISF source.
 
 ## Worked example
 

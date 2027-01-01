@@ -20,6 +20,7 @@ from vs2convert.validators.validator import (
     _has_engine_var_redecl,
     _has_custom_speed_params,
     _has_coordinate_setup,
+    _has_converter_as_author,
 )
 
 PACKAGE_DIR = os.path.dirname(os.path.abspath(vs2convert.__file__))
@@ -153,6 +154,28 @@ class SanityTests(unittest.TestCase):
         result = run_validation(src, 'probe')
         self.assertFalse(result['passed'])
         self.assertTrue(any('uniform' in e.lower() for e in result['errors']))
+
+    def test_converter_as_author_is_an_error(self):
+        for name in ('VS-2 Convert', 'VS-2 Converter', 'VS-2 Shader Expert',
+                     'vs2convert', 'VS2-ShaderMaker'):
+            with self.subTest(name=name):
+                src = MINIMAL_VALID.replace(
+                    '/*{"parameters":',
+                    '/*{"author": "%s", "parameters":' % name)
+                self.assertTrue(_has_converter_as_author(src))
+                result = run_validation(src, 'probe')
+                self.assertFalse(result['passed'])
+                self.assertTrue(any('converter/tool name' in e
+                                    for e in result['errors']), result)
+
+    def test_real_or_empty_author_is_accepted(self):
+        for author in ('Ada Lovelace', '', '@nimitz (Shadertoy)'):
+            src = MINIMAL_VALID.replace(
+                '/*{"parameters":',
+                '/*{"author": "%s", "parameters":' % author)
+            self.assertFalse(_has_converter_as_author(src))
+            result = run_validation(src, 'probe')
+            self.assertEqual([], result['errors'], result)
 
 
 class SuitabilityGateTests(unittest.TestCase):

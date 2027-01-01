@@ -649,22 +649,81 @@ def _rewrite_audio_samples(body: str) -> str:
     return ''.join(out)
 
 
+_CONVERTER_NAME = 'vs2convert'
+
+
+def _one_line(value):
+    return ' '.join(str(value).split())
+
+
+def _source_provenance(source, fmt, meta):
+    """Author/credit/license/url declared by the source, never invented.
+
+    ISF carries CREDIT, LICENSE and an optional URL in its JSON header.
+    Shadertoy, PlainGLSL and GLSLSandbox take optional author/credit/license/
+    url keys from their metadata. A source with no credit gets an empty author
+    rather than the converter's own name; the converter names itself only in
+    the provenance comment block.
+    """
+    author = credit = license_text = url = ''
+    data = meta if isinstance(meta, dict) else {}
+    if fmt == 'ISF':
+        header = {}
+        m = MANIFEST_BLOCK_RE.search(source)
+        if m:
+            try:
+                parsed = json.loads(m.group(1).strip())
+                if isinstance(parsed, dict):
+                    header = parsed
+            except (json.JSONDecodeError, ValueError):
+                header = {}
+        credit = _one_line(header.get('CREDIT') or '')
+        author = _one_line(header.get('AUTHOR') or '') or credit
+        license_text = _one_line(header.get('LICENSE') or '')
+        url = _one_line(header.get('URL') or '')
+    else:
+        author = _one_line(data.get('author') or '')
+        credit = _one_line(data.get('credit') or '')
+        if not author:
+            author = credit
+        license_text = _one_line(data.get('license') or '')
+        url = _one_line(data.get('url') or '')
+    return {'author': author, 'credit': credit,
+            'license': license_text, 'url': url}
+
+
+def _provenance_block(prov):
+    """Credits that survive the ISF header strip, plus the converting tool."""
+    lines = []
+    if prov['author'] and prov['credit'] and prov['author'] != prov['credit']:
+        lines.append('// Source author: %s' % prov['author'])
+        lines.append('// Source credit: %s' % prov['credit'])
+    elif prov['author'] or prov['credit']:
+        lines.append('// Source credit: %s'
+                     % (prov['author'] or prov['credit']))
+    if prov['license']:
+        lines.append('// Source license: %s' % prov['license'])
+    lines.append('// Converted to VS 2 with %s.' % _CONVERTER_NAME)
+    return '\n'.join(lines) + '\n\n'
+
+
 def _build_manifest(params: list, shader_name: str,
-                    movement: bool = True) -> tuple:
+                    movement: bool = True, author: str = '',
+                    url: str = '') -> tuple:
     """params: [{'name': ..., 'default': ...}] already sanitized and clamped.
 
     Returns (header, manifest): the serialised comment written to the .frag
     and the same data as a dict, so callers need not re-parse it.
     """
     manifest = {
-        "author": "VS-2 Convert",
+        "author": author,
         "color": "#ffffff",
         "movement": bool(movement),
         "parameters": [
             {"default": round(float(p['default']), 4), "name": p['name']}
             for p in params[:MAX_PARAMS]
         ],
-        "url": "",
+        "url": url,
         "uuid": str(_uuid.uuid4()),
     }
     return "/*\n" + json.dumps(manifest, indent=4) + "\n*/\n\n", manifest
@@ -1638,6 +1697,7 @@ def convert(source: str, fmt: str, shader_name: str,
     # check; non-colliding sources pass through unchanged.
     source, _rename_warnings = rename_colliding_functions(source)
     report['warnings'].extend(_rename_warnings)
+    provenance = _source_provenance(source, fmt, meta)
 
     # Scan code with comments blanked: a comment naming frac()/lerp() is
     # documentation of the original, not unconverted HLSL.
@@ -1683,10 +1743,12 @@ def convert(source: str, fmt: str, shader_name: str,
 
     body, params = _build(report)
     header, manifest = _build_manifest(
-        params, shader_name, movement=report.get('movement', True))
+        params, shader_name, movement=report.get('movement', True),
+        author=provenance['author'], url=provenance['url'])
     report['params'] = params[:MAX_PARAMS]
     report['manifest'] = manifest
-    report['frag'] = header + _unverified_marker(report['warnings']) + body
+    report['frag'] = (header + _provenance_block(provenance)
+                      + _unverified_marker(report['warnings']) + body)
     compile_error, compile_warning = check_compile(report['frag'])
     if compile_warning:
         report['warnings'].append(compile_warning)

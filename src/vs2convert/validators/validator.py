@@ -70,6 +70,12 @@ def run_validation(content: str, shader_name: str) -> dict:
     # Check for missing manifest
     if not _has_manifest(content):
         warnings.append("Missing JSON manifest header")
+
+    # The manifest author is the source author, never the converting tool.
+    if _has_converter_as_author(content):
+        errors.append(
+            "Manifest author is the converter/tool name, not the source "
+            "author; credit the source author or leave author empty")
     
     passed = len(errors) == 0
     
@@ -195,3 +201,17 @@ def _has_coordinate_setup(content: str) -> bool:
 def _has_manifest(content: str) -> bool:
     """Check for JSON manifest header."""
     return any('parameters' in data for data in _iter_manifests(content))
+
+
+_TOOL_AUTHOR_RE = re.compile(
+    r'^(?:vs-?2[ _-]?(?:convert(?:er)?|shader[ _-]?expert)'
+    r'|vs2convert|vs2-shadermaker)$', re.IGNORECASE)
+
+
+def _has_converter_as_author(content: str) -> bool:
+    """True when a manifest claims the converter/tool as the shader author."""
+    for data in _iter_manifests(content):
+        author = data.get('author')
+        if isinstance(author, str) and _TOOL_AUTHOR_RE.match(author.strip()):
+            return True
+    return False

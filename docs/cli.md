@@ -145,9 +145,9 @@ same way. Only the first `/*...*/` block counts as inline metadata. If
 it is not metadata JSON, inline metadata is absent. Later blocks are not
 tried. See [shadertoy.md](shadertoy.md) for the metadata forms.
 
-Shadertoy-style and PlainGLSL sources consult metadata. ISF and
-GLSLSandbox sources ignore it. `--meta` on one of those is ignored with
-an `ignoring --meta:` warning. A sidecar beside one is ignored silently.
+Shadertoy-style, PlainGLSL and GLSLSandbox sources consult metadata. ISF
+sources ignore it. `--meta` on an ISF source is ignored with an
+`ignoring --meta:` warning. A sidecar beside one is ignored silently.
 
 A channel can be declared `audio` in the metadata. That declaration
 gives the channel the `audio` status. `audio` differs from `confirmed`

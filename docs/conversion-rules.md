@@ -32,12 +32,22 @@ fields:
 
 | Field | Value | Constant or per-run |
 |---|---|---|
-| `author` | `"VS-2 Convert"` | constant |
+| `author` | the source's declared credit/author (ISF `CREDIT`; metadata `author` or `credit`), or `""` when the source declares none | per-run |
 | `color` | `"#ffffff"` | constant |
 | `movement` | `true`, or `false` for a static ISF body that never reads `TIME` or `fftTex` | per-run |
 | `parameters` | the knob list (see below) | varies |
-| `url` | `""` (empty) | constant |
+| `url` | the source's declared URL (`URL` in ISF, metadata `url`), or `""` | per-run |
 | `uuid` | a random identifier | varies every run |
+
+The converter never puts its own name in `author`: claiming authorship of a
+CC-licensed source would violate the attribution terms. An ISF source's
+`CREDIT` becomes the manifest `author` verbatim, and `LICENSE` is preserved.
+Metadata on Shadertoy, PlainGLSL and GLSLSandbox sources accepts optional
+`author`, `credit`, `license` and `url` keys. All of this is also emitted as a
+comment after the manifest (source credit, source license, and
+`// Converted to VS 2 with vs2convert.`), so the credit survives even where
+VS 2 does not display the manifest field. Source license comments already in
+the body are kept untouched.
 
 `uuid` is generated fresh for each conversion, so two runs of the same command
 on the same source produce files that differ in that one line. Byte-compare
@@ -666,7 +676,7 @@ run will differ:
 ```json
 /*
 {
-    "author": "VS-2 Convert",
+    "author": "",
     "color": "#ffffff",
     "movement": true,
     "parameters": [
@@ -686,6 +696,8 @@ run will differ:
 procedural transparency pattern:
 
 ```glsl
+// Converted to VS 2 with vs2convert.
+
 #ifdef GL_ES
 precision highp float;
 #endif

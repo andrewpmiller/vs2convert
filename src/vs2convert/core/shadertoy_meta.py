@@ -40,6 +40,11 @@ WHAT IT RESOLVES
               sampler is an ordinary user image, reports AUDIO when it is the
               sound channel (converted against `fftTex`), or refuses when the
               channel is a buffer/cubemap/keyboard.
+  author / credit / license / url : optional source provenance. `author` (or
+              `credit` when no author is given) becomes the manifest author;
+              the credit/license also emit as a body comment. Missing fields
+              leave the manifest author empty - the converter never claims
+              authorship.
   passes / final_pass / uniforms : accepted but ignored. No pass is ever
               selected from them; the supplied body is converted as-is.
 
