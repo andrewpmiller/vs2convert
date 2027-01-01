@@ -30,9 +30,44 @@ UNIFORM_NAME_RE = re.compile(
 # the converter renames it like an engine-variable function collision.
 LEGACY_GLSL_BUILTINS = ('noise1', 'noise2', 'noise3', 'noise4')
 
+# GLSL ES 3.00 built-in functions (the dialect VS 2 compiles). A user function
+# with one of these names is a VS 2 error, not a portability hazard: VS 2
+# already defines the built-in and GLSL ES enforces matching parameter
+# precision qualifiers on overloads, so `float round(float x)` fails in the
+# VS 2 editor even though desktop GLSL (the compile gate) ignores precision.
+GLSL_ES3_BUILTINS = (
+    # angle and trigonometry
+    'radians', 'degrees', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan',
+    # exponential
+    'pow', 'exp', 'log', 'exp2', 'log2', 'sqrt', 'inversesqrt',
+    # common
+    'abs', 'sign', 'floor', 'trunc', 'round', 'roundEven', 'ceil', 'fract',
+    'mod', 'modf', 'min', 'max', 'clamp', 'mix', 'step', 'smoothstep',
+    'isnan', 'isinf', 'floatBitsToInt', 'floatBitsToUint', 'intBitsToFloat',
+    'uintBitsToFloat',
+    # packing
+    'packSnorm2x16', 'unpackSnorm2x16', 'packUnorm2x16', 'unpackUnorm2x16',
+    'packHalf2x16', 'unpackHalf2x16',
+    # geometric
+    'length', 'distance', 'dot', 'cross', 'normalize', 'faceforward',
+    'reflect', 'refract',
+    # matrix
+    'matrixCompMult', 'outerProduct', 'transpose', 'determinant', 'inverse',
+    # vector relational
+    'lessThan', 'lessThanEqual', 'greaterThan', 'greaterThanEqual', 'equal',
+    'notEqual', 'any', 'all', 'not',
+    # texture lookup
+    'textureSize', 'texture', 'textureProj', 'textureLod', 'textureOffset',
+    'texelFetch', 'texelFetchOffset', 'textureProjOffset', 'textureLodOffset',
+    'textureProjLod', 'textureProjLodOffset', 'textureGrad',
+    'textureGradOffset', 'textureProjGrad', 'textureProjGradOffset',
+    # fragment processing
+    'dFdx', 'dFdy', 'fwidth',
+)
+
 _FUNC_RETURN_TYPES = ('void', 'float', 'vec2', 'vec3', 'vec4', 'int', 'bool',
                       'mat2', 'mat3', 'mat4')
-_COLLIDING_FUNCS = ENGINE_VARS + LEGACY_GLSL_BUILTINS
+_COLLIDING_FUNCS = ENGINE_VARS + LEGACY_GLSL_BUILTINS + GLSL_ES3_BUILTINS
 
 
 def _fresh_identifier(base, code):
@@ -48,17 +83,21 @@ def _fresh_identifier(base, code):
 
 
 def rename_colliding_functions(source):
-    """Rename user functions colliding with engine vars or legacy built-ins.
+    """Rename user functions colliding with engine vars or GLSL built-ins.
 
     Returns (renamed_source, warnings). The scoped rename covers the function
     definition and its call sites (`name(` in live code): comments, string
     literals, struct-member accesses and variable declarations named like an
     engine variable are left untouched, so `vec2 resolution;` still declines
     with engine-var-redeclaration. Engine-variable collisions avoid the VS 2
-    engine namespace; legacy GLSL built-in collisions (`noise1`-`noise4`) are
-    a portability hazard rather than a VS 2 error, since VS 2's GLSL ES
-    dialect has no such built-ins. The `src` rename keeps the output portable
-    across GLSL dialects.
+    engine namespace. GLSL ES 3.00 built-in collisions (`round` and the rest
+    of the ES 3.00 function set) are a VS 2 error: VS 2's dialect already
+    defines the built-in and enforces matching parameter precision qualifiers
+    on overloads, which desktop GLSL (the compile gate) cannot see. Legacy
+    GLSL built-in collisions (`noise1`-`noise4`) are a portability hazard
+    rather than a VS 2 error, since VS 2's GLSL ES dialect has no such
+    built-ins. The `src` rename keeps the output portable across GLSL
+    dialects.
     """
     warnings = []
     type_alt = '|'.join(_FUNC_RETURN_TYPES)
@@ -83,6 +122,10 @@ def rename_colliding_functions(source):
         if name in LEGACY_GLSL_BUILTINS:
             kind = ('legacy GLSL built-in, portability hazard: VS 2\'s GLSL ES '
                     'dialect has no such built-in; rename keeps output portable')
+        elif name in GLSL_ES3_BUILTINS:
+            kind = ('GLSL ES 3.0 built-in, VS 2 error: VS 2 defines this '
+                    'built-in and requires matching parameter precision '
+                    'qualifiers on overloads')
         else:
             kind = 'engine variable'
         warnings.append(

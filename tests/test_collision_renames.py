@@ -1,9 +1,10 @@
 """Collision renames for user functions (ticket 03).
 
-A user function named like a VS 2 engine variable or a legacy desktop-GLSL
-built-in is renamed at its definition and call sites before the collision
-checks. Variable declarations keep the existing engine-var-redeclaration
-decline. The legacy built-in class is a portability hazard, not a VS 2 error.
+A user function named like a VS 2 engine variable, a GLSL ES 3.00 built-in or
+a legacy desktop-GLSL built-in is renamed at its definition and call sites
+before the collision checks. Variable declarations keep the existing
+engine-var-redeclaration decline. GLSL ES 3.00 built-in collisions are a VS 2
+error; the legacy built-in class is a portability hazard, not a VS 2 error.
 """
 import re
 import unittest
@@ -72,6 +73,48 @@ class FunctionCollisionRenameTests(unittest.TestCase):
                               rename_warnings[0])
                 self.assertIn('legacy GLSL built-in', rename_warnings[0])
                 self.assertIn('portability hazard', rename_warnings[0])
+
+    def test_es3_builtin_round_function_renames_definition_and_calls(self):
+        # Shape from IM-SpikedBall.fs: GLSL ES 1.00 shim `float round(float x)`
+        # collides with GLSL ES 3.00's built-in round.
+        src = _isf(
+            'float round(float x) { return floor(x + 0.5); }\n'
+            'float map(float y) {\n'
+            '    return round(y) + round(y * 2.0);\n'
+            '}\n'
+            'void main() {\n'
+            '    vec2 uv = gl_FragCoord.xy / RENDERSIZE.xy;\n'
+            '    float v = map(uv.x) * Zoom;\n'
+            '    gl_FragColor = vec4(vec3(v), 1.0);\n'
+            '}\n')
+        result = api_convert(src, name='round_fn')
+        self.assertTrue(result.ok, result.rejections)
+        code = code_only(result.frag)
+        self.assertNotRegex(code, r'(?<![\w.])round\s*\(')
+        self.assertRegex(code, r'\bfloat\s+srcRound\s*\(')
+        self.assertRegex(code, r'\bsrcRound\s*\(\s*y\s*\)')
+        self.assertRegex(code, r'\bsrcRound\s*\(\s*y\s*\*\s*2\.0\s*\)')
+        rename_warnings = [w for w in result.warnings
+                           if "renamed colliding function" in w]
+        self.assertEqual(len(rename_warnings), 1)
+        self.assertIn("'round' -> 'srcRound'", rename_warnings[0])
+        self.assertIn('GLSL ES 3.0 built-in', rename_warnings[0])
+        self.assertIn('VS 2 error', rename_warnings[0])
+
+    def test_builtin_call_without_user_definition_stays(self):
+        src = _isf(
+            'void main() {\n'
+            '    vec2 uv = gl_FragCoord.xy / RENDERSIZE.xy;\n'
+            '    float v = round(uv.x) * Zoom;\n'
+            '    gl_FragColor = vec4(vec3(v), 1.0);\n'
+            '}\n')
+        result = api_convert(src, name='round_builtin')
+        self.assertTrue(result.ok, result.rejections)
+        code = code_only(result.frag)
+        self.assertRegex(code, r'(?<![\w.])round\s*\(')
+        self.assertNotIn('srcRound', result.frag)
+        self.assertFalse(any("renamed colliding function" in w
+                             for w in result.warnings))
 
     def test_non_colliding_noise_prefixed_function_is_untouched(self):
         src = _isf(

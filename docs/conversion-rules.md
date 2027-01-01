@@ -135,14 +135,20 @@ declaration.
 A function declaration is renamed instead. A user function named like an
 engine variable, such as `color(...)`, has its definition and every call site
 renamed to `srcColor(...)` before the collision check. A user function named
-like a legacy desktop-GLSL built-in, the `noise1` to `noise4` family, is
-renamed the same way to `srcNoise1` to `srcNoise4`. That second class is a
-**portability hazard, not a VS 2 error**: VS 2's GLSL ES dialect does not
-expose those built-ins and compiles such a source unmodified. The rename
-exists so the output is portable across GLSL dialects, including desktop GL
-and the Shader Lab. Comments and string literals are not rewritten. Only
-function collisions rename; a variable declaration named like an engine
-variable still declines with `engine-var-redeclaration`.
+like a GLSL ES 3.00 built-in, such as the `float round(float x)` shim older
+ISF sources carry, is renamed the same way to `srcRound`. That class is a
+**VS 2 error**: VS 2 compiles GLSL ES 3.00, which already defines `round`
+and the rest of its built-in function set and enforces matching parameter
+precision qualifiers on overloads, so the unmodified source fails in the VS 2
+editor even though desktop GLSL accepts it. A user function named like a
+legacy desktop-GLSL built-in, the `noise1` to `noise4` family, is renamed the
+same way to `srcNoise1` to `srcNoise4`. That class is a **portability hazard,
+not a VS 2 error**: VS 2's GLSL ES dialect does not expose those built-ins
+and compiles such a source unmodified. Its rename exists so the output is
+portable across GLSL dialects, including desktop GL and the Shader Lab.
+Comments and string literals are not rewritten. Only function collisions
+rename; a variable declaration named like an engine variable still declines
+with `engine-var-redeclaration`.
 
 ## Dead parameters
 
@@ -394,7 +400,10 @@ its line in the emitted file. The compile copy uses glslang's desktop
 profile with the legacy `noise1`-`noise4` built-in names renamed: VS 2
 accepts the converter's implicit int/float arithmetic and does not expose
 those legacy built-ins, so a user-defined `noise3` function still converts.
-See [What converts](what-converts.md#the-18-gates).
+Desktop GLSL ignores precision qualifiers, so the gate cannot see the VS 2
+rule that rejects a user overload of a GLSL ES 3.00 built-in such as
+`float round(float x)`; the collision rename above removes that class before
+the gate runs. See [What converts](what-converts.md#the-18-gates).
 
 ## Engine variables
 

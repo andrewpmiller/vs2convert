@@ -32,8 +32,9 @@ below). It also writes nothing. Short entries per gate, one action each:
   and others). **Do.** Delete the
   redeclaration; VS 2 supplies the name. (`--force` gets past suitability
   only to decline at validation, so deleting it is the real fix.) A user
-  function named like an engine variable or a legacy GLSL built-in
-  (`noise1` to `noise4`) is renamed instead and does not decline.
+  function named like an engine variable, a GLSL ES 3.00 built-in (such as
+  `round`; a VS 2 error), or a legacy GLSL built-in (`noise1` to `noise4`; a
+  portability hazard only) is renamed instead and does not decline.
 - **`suitability/too-many-parameters`** covers the message "Too many parameters: 8 (max 7)" on
   a Shadertoy or GLSLSandbox source; **exit 3**. **Do.** Bring the counted
   parameters down to seven, or fix their values in the source. `--force` does
