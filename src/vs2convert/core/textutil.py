@@ -24,6 +24,13 @@ ENGINE_VAR_RE = re.compile(
 UNIFORM_NAME_RE = re.compile(
     r'uniform\s+(?:float|vec2|vec3|vec4|int|mat2|mat3)\s+(\w+)')
 
+# Manifest author strings that name the converter/tool, not a source author.
+# Pre-provenance vs2convert outputs carry "VS-2 Convert"; reconverting one
+# must drop that author rather than carry it into the new manifest.
+TOOL_AUTHOR_RE = re.compile(
+    r'^(?:vs-?2[ _-]?(?:convert(?:er)?|shader[ _-]?expert)'
+    r'|vs2convert|vs2-shadermaker)$', re.IGNORECASE)
+
 # Legacy desktop-GLSL noise built-ins. VS 2's GLSL ES dialect does not expose
 # them, so a user function with one of these names still compiles in VS 2; the
 # collision is a portability hazard (desktop GL rejects the redefinition), so

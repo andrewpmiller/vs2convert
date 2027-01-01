@@ -30,7 +30,7 @@ from .compile_gate import check_compile
 from .flatten import (FEEDBACK_MESSAGE, FlattenDecline, classify_isf_targets,
                       flatten_scalar_accumulators)
 from .textutil import (code_only, ENGINE_VARS, UNIFORM_NAME_RE,
-                       rename_colliding_functions)
+                       TOOL_AUTHOR_RE, rename_colliding_functions)
 
 MAX_PARAMS = 7
 SPEED_KEYWORDS = ('speed', 'rate', 'frequency', 'freq')
@@ -663,8 +663,13 @@ def _source_provenance(source, fmt, meta):
     Shadertoy, PlainGLSL and GLSLSandbox take optional author/credit/license/
     url keys from their metadata. A source with no credit gets an empty author
     rather than the converter's own name; the converter names itself only in
-    the provenance comment block.
+    the provenance comment block. A pre-provenance output carrying a converter/
+    tool author is treated as having no source credit, so it can be reconverted.
     """
+    def credit_line(value):
+        text = _one_line(value or '')
+        return '' if TOOL_AUTHOR_RE.match(text) else text
+
     author = credit = license_text = url = ''
     data = meta if isinstance(meta, dict) else {}
     if fmt == 'ISF':
@@ -677,13 +682,13 @@ def _source_provenance(source, fmt, meta):
                     header = parsed
             except (json.JSONDecodeError, ValueError):
                 header = {}
-        credit = _one_line(header.get('CREDIT') or '')
-        author = _one_line(header.get('AUTHOR') or '') or credit
+        credit = credit_line(header.get('CREDIT'))
+        author = credit_line(header.get('AUTHOR')) or credit
         license_text = _one_line(header.get('LICENSE') or '')
         url = _one_line(header.get('URL') or '')
     else:
-        author = _one_line(data.get('author') or '')
-        credit = _one_line(data.get('credit') or '')
+        author = credit_line(data.get('author'))
+        credit = credit_line(data.get('credit'))
         if not author:
             author = credit
         license_text = _one_line(data.get('license') or '')

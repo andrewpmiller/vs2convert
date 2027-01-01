@@ -150,5 +150,42 @@ void main() {
             self.assertNotIn('ignoring --meta', proc.stdout + proc.stderr)
 
 
+    def test_reconvert_drops_converter_author_from_old_output(self):
+        pkg_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        cli = [sys.executable, '-m', 'vs2convert.cli']
+        old = """/*
+{
+    "author": "VS-2 Convert",
+    "color": "#ffffff",
+    "movement": true,
+    "parameters": [{"default": 0.5, "name": "zoom"}],
+    "url": "",
+    "uuid": "11111111-1111-1111-1111-111111111111"
+}
+*/
+
+#ifdef GL_ES
+precision highp float;
+#endif
+
+void main() {
+    vec2 uv = gl_FragCoord.xy / resolution.xy;
+    gl_FragColor = vec4(uv, 0.0, 1.0);
+}
+"""
+        with tempfile.TemporaryDirectory() as d:
+            src = os.path.join(d, 'old.frag')
+            out = os.path.join(d, 'new.frag')
+            with open(src, 'w') as fh:
+                fh.write(old)
+            proc = subprocess.run(cli + [src, out], cwd=pkg_root,
+                                  capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            frag = open(out).read()
+            self.assertEqual('', _manifest(frag)['author'])
+            self.assertIn('// Converted to VS 2 with vs2convert.', frag)
+            self.assertNotIn('VS-2 Convert', frag)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

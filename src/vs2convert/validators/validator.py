@@ -7,7 +7,8 @@ Bundled rules from validation-checklist.md and golden examples.
 import json
 import re
 
-from ..core.textutil import code_only, ENGINE_VARS, ENGINE_VAR_RE
+from ..core.textutil import (code_only, ENGINE_VARS, ENGINE_VAR_RE,
+                             TOOL_AUTHOR_RE)
 
 
 def run_validation(content: str, shader_name: str) -> dict:
@@ -203,15 +204,10 @@ def _has_manifest(content: str) -> bool:
     return any('parameters' in data for data in _iter_manifests(content))
 
 
-_TOOL_AUTHOR_RE = re.compile(
-    r'^(?:vs-?2[ _-]?(?:convert(?:er)?|shader[ _-]?expert)'
-    r'|vs2convert|vs2-shadermaker)$', re.IGNORECASE)
-
-
 def _has_converter_as_author(content: str) -> bool:
     """True when a manifest claims the converter/tool as the shader author."""
     for data in _iter_manifests(content):
         author = data.get('author')
-        if isinstance(author, str) and _TOOL_AUTHOR_RE.match(author.strip()):
+        if isinstance(author, str) and TOOL_AUTHOR_RE.match(author.strip()):
             return True
     return False
