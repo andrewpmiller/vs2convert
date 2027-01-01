@@ -12,6 +12,8 @@ Turn a Shadertoy, ISF, or GLSLSandbox shader into a `.frag` file for VS 2.
 
 The converter works out what VS 2 can express. It rewrites the code to match. It names the parts it cannot express instead of converting them. It keeps the source knobs as VS 2 knobs. You load the converted shader in VS 2 and turn the same knobs.
 
+Source credits and licenses are kept: a source's declared credit, license and URL (ISF `AUTHOR`/`CREDIT`/`LICENSE`/`URL`, or metadata `author`/`credit`/`license`/`url`) become the manifest's `author`/`url` and a provenance comment after the manifest. A source that declares no credit gets an empty `author` — the converter never claims authorship.
+
 ## Install
 
 For a persistent install, use one of these. You only need one:
@@ -54,10 +56,10 @@ vs2convert my-shader.fs path/to/output.frag
 
 - [docs/install.md](docs/install.md) covers every install path. It includes the `render` extra that `--verify` needs.
 - [docs/cli.md](docs/cli.md) lists every flag and exit code. It states what goes to stdout.
-- [docs/what-converts.md](docs/what-converts.md) lists the formats, the seven-knob budget, and the declines with their reasons.
-- [docs/conversion-rules.md](docs/conversion-rules.md) explains how the converter builds the manifest and the body. It covers pan and aspect, transparency, and the sound reader.
+- [docs/what-converts.md](docs/what-converts.md) lists the formats, the seven-knob budget, source credits and provenance, and the declines with their reasons.
+- [docs/conversion-rules.md](docs/conversion-rules.md) explains how the converter builds the manifest, the provenance comment, and the body. It covers pan and aspect, transparency, and the sound reader.
 - [docs/troubleshooting.md](docs/troubleshooting.md) gives the cause for each symptom in the decline catalogue.
-- [docs/shadertoy.md](docs/shadertoy.md) covers channel metadata, including how to declare a sound channel.
+- [docs/shadertoy.md](docs/shadertoy.md) covers channel metadata and the optional source-credit/license/url keys, including how to declare a sound channel.
 
 ---
 

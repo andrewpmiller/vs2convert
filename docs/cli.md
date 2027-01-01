@@ -149,6 +149,15 @@ Shadertoy-style, PlainGLSL and GLSLSandbox sources consult metadata. ISF
 sources ignore it. `--meta` on an ISF source is ignored with an
 `ignoring --meta:` warning. A sidecar beside one is ignored silently.
 
+Metadata also accepts optional provenance keys `author`, `credit`, `license`
+and `url`. `author` (or `credit` when `author` is absent) becomes the manifest
+`author`; `url` becomes the manifest `url`; the credit and license are
+written into the provenance comment after the manifest. With none of these
+keys the manifest `author` is empty — the converter never claims authorship.
+ISF sources use their own header fields (`AUTHOR`, `CREDIT`, `LICENSE`,
+`URL`) instead. See [Shadertoy sources](shadertoy.md#the-sidecar) and
+[Source credits and provenance](what-converts.md#source-credits-and-provenance).
+
 A channel can be declared `audio` in the metadata. That declaration
 gives the channel the `audio` status. `audio` differs from `confirmed`
 and from `unverified`. The generator converts that channel against VS

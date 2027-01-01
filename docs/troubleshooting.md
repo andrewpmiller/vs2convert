@@ -40,9 +40,14 @@ below). It also writes nothing. Short entries per gate, one action each:
   parameters down to seven, or fix their values in the source. `--force` does
   not override this gate at either stage.
 - **`convert/isf-feedback-buffer`** covers an ISF `INPUTS` or `PASSES` entry with a
-  `TARGET`. It is a feedback buffer VS 2 cannot express in one pass.
+  `TARGET` that is not a tiny (≤8×8 px) persistent float **scalar
+  accumulator buffer**. True feedback and full-resolution intermediates are
+  what VS 2 cannot express in one pass.
   **Do.** Rewrite
-  as a single pass with no feedback buffer, or convert by hand. `--force`
+  as a single pass with no feedback buffer, or convert by hand. A tiny
+  persistent float TARGET pass is flattened instead (see [Scalar accumulator
+  buffers](what-converts.md#scalar-accumulator-buffers)); anything the
+  flattener cannot classify declines here. `--force`
   writes a fallback starting point that is very likely broken.
 - **`convert/isf-imported-resources`** covers a top-level `IMPORTED` dict (bundled
   image files) that the body samples. **Do.** Supply the image as an ordinary
@@ -87,9 +92,11 @@ below). It also writes nothing. Short entries per gate, one action each:
   **Do.** Fix that error at the reported line in the source and reconvert,
   or convert by hand. `--force` does not override this gate.
 - **`validate/structural-validation`** covers "Engine variables
-  redeclared at global scope", a camelCase parameter name, and a
-  malformed manifest. The converted file failed the structural
-  validator. **Do.** Fix the named problem in the source
+  redeclared at global scope", a camelCase parameter name, a malformed
+  manifest, and a manifest author that is a converter/tool name:
+  `Manifest author is the converter/tool name, not the source author; credit
+  the source author or leave author empty`. The converted file failed the
+  structural validator. **Do.** Fix the named problem in the source
   and reconvert. Validation runs after any forced conversion, so `--force`
   cannot get a failing file written.
 - **`internal-error`** covers an unexpected exception while converting or
@@ -207,6 +214,46 @@ states the deviation in a terminal warning. The warning reads `source
 parameter \`react\` default 0.25 forced to 1.0 ... (DEVIATION: source
 0.25, shipped 1.0; ...)`. **Do.** Set the knob in VS 2 after loading if
 you need the old default.
+
+## "The source credit is missing, blank, or wrong"
+
+The manifest `author` comes from the source, never from the converter. A blank
+`author` means the source declared no credit; the converter does not invent
+one. **Do.** one of these, per case:
+
+- **Blank manifest `author` (`""`).** The source declared no credit. Add ISF
+  `CREDIT` (and `LICENSE`/`URL`) to the source header, or metadata
+  `author`/`credit`/`license`/`url` for Shadertoy, PlainGLSL or GLSLSandbox,
+  then reconvert. See [Source credits and
+  provenance](what-converts.md#source-credits-and-provenance).
+- **Wrong credit, license or URL.** The converter copies the source's
+  declaration verbatim (ISF `AUTHOR`/`CREDIT`/`LICENSE`/`URL`, or the metadata
+  keys). Fix the source header or metadata, then reconvert.
+- **Manifest `author` says `VS-2 Convert` (or another converter/tool name).**
+  The file came from an older converter version that claimed authorship.
+  Reconvert it with this release, or edit the manifest `author` to the source
+  credit or `""` and add the provenance comment. The validator rejects
+  converter-as-author: `Manifest author is the converter/tool name, not the
+  source author; credit the source author or leave author empty`. See [The
+  manifest](conversion-rules.md#the-manifest).
+- **No provenance comment after the manifest.** Older outputs lack it.
+  Reconvert to add the source credit/license lines and
+  `// Converted to VS 2 with vs2convert.`, or add the comment lines by hand.
+
+## "VS 2 reports a built-in function or precision error"
+
+You see an editor error such as `Error Line 71: overloaded functions must have
+the same parameter precision qualifiers for argument 1 'highp'`. The source
+defines a user function named like a GLSL ES 3.00 built-in, such as
+`float round(float x)`. VS 2 compiles GLSL ES 3.00, which already defines
+`round` and the rest of its built-in function set and enforces matching
+parameter precision qualifiers on overloads, so the unmodified source fails in
+VS 2 even though desktop GLSL accepts it. The converter renames that class to
+`srcRound` at the definition and call sites. A user function named like a
+legacy desktop-GLSL built-in (`noise1` to `noise4`) is a portability hazard
+only, not a VS 2 error; it is renamed for portability. **Do.** Reconvert with
+this release. If the error survives reconversion, report it with the source,
+the command and the full output. See [Naming](conversion-rules.md#naming).
 
 ## "It looks different from the original"
 

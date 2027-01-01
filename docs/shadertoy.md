@@ -72,9 +72,12 @@ and body:
 
 `author` (or `credit` when `author` is absent) becomes the manifest `author`
 verbatim; `url` becomes the manifest `url`. `license` and the credit are also
-written as comments after the manifest, along with the converting tool name.
-With none of these keys the manifest `author` is empty — the converter never
-claims authorship.
+written into the provenance comment after the manifest, along with the
+converting tool name. With none of these keys the manifest `author` is empty —
+the converter never claims authorship. The same keys work through `--meta`,
+the sidecar and the inline block; ISF sources use their own header fields
+instead. See [The manifest](conversion-rules.md#the-manifest) and [Source
+credits and provenance](what-converts.md#source-credits-and-provenance).
 
 The inline form is the same JSON in a `/*{ ... }*/` block anywhere in
 the `.shadertoy` file. It does not have to sit at the top. The tool
@@ -120,7 +123,8 @@ Two rules hold regardless of the sidecar:
 
 Metadata is consulted for Shadertoy-style, PlainGLSL and GLSLSandbox
 sources. ISF sources ignore it. `--meta` on an ISF source is ignored with a
-warning. The tool does not load a sidecar beside an ISF source.
+warning. The tool does not load a sidecar beside an ISF source. See [The
+command line](cli.md#--meta-file) for the precedence order.
 
 ## Worked example
 

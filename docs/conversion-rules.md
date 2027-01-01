@@ -14,7 +14,10 @@ manifest. The body reads the parameter. A parameter is code. A **knob**
 is what VS 2 draws for that parameter. It shows the parameter position.
 It is UI. It is not code. A **body** is everything after the manifest.
 It is the GLSL VS 2 runs. A converted file has this order from top to
-bottom. It has the manifest. It has an optional `UNVERIFIED` line. See
+bottom. It has the manifest. It has the provenance comment: the source
+credit, the source license when declared, and
+`// Converted to VS 2 with vs2convert.` See [The manifest](#the-manifest).
+It has an optional `UNVERIFIED` line. See
 [The `UNVERIFIED` marker](#the-unverified-marker). It has the precision
 block. It has the sound reader when one exists. The body comes last.
 
@@ -32,22 +35,27 @@ fields:
 
 | Field | Value | Constant or per-run |
 |---|---|---|
-| `author` | the source's declared credit/author (ISF `CREDIT`; metadata `author` or `credit`), or `""` when the source declares none | per-run |
+| `author` | the source's declared credit/author (ISF `AUTHOR`, else `CREDIT`; metadata `author`, else `credit`), or `""` when the source declares none | per-run |
 | `color` | `"#ffffff"` | constant |
 | `movement` | `true`, or `false` for a static ISF body that never reads `TIME` or `fftTex` | per-run |
 | `parameters` | the knob list (see below) | varies |
-| `url` | the source's declared URL (`URL` in ISF, metadata `url`), or `""` | per-run |
+| `url` | the source's declared URL (ISF `URL`; metadata `url`), or `""` | per-run |
 | `uuid` | a random identifier | varies every run |
 
 The converter never puts its own name in `author`: claiming authorship of a
 CC-licensed source would violate the attribution terms. An ISF source's
-`CREDIT` becomes the manifest `author` verbatim, and `LICENSE` is preserved.
-Metadata on Shadertoy, PlainGLSL and GLSLSandbox sources accepts optional
-`author`, `credit`, `license` and `url` keys. All of this is also emitted as a
-comment after the manifest (source credit, source license, and
-`// Converted to VS 2 with vs2convert.`), so the credit survives even where
-VS 2 does not display the manifest field. Source license comments already in
-the body are kept untouched.
+`AUTHOR` (when present) or `CREDIT` becomes the manifest `author` verbatim;
+`URL` becomes `url`, and `LICENSE` is preserved. Metadata on Shadertoy,
+PlainGLSL and GLSLSandbox sources accepts optional `author`, `credit`,
+`license` and `url` keys; `author`, or `credit` when `author` is absent,
+becomes `author`, and `url` becomes `url`. All of this is also emitted as a
+provenance comment after the manifest: `// Source author: ...` when author
+and credit both exist and differ, `// Source credit: ...`,
+`// Source license: ...` when declared, and always
+`// Converted to VS 2 with vs2convert.` That keeps the credit even where
+VS 2 does not display the manifest field. A source that declares no credit
+gets `author: ""`. Source license comments already in the body are kept
+untouched.
 
 `uuid` is generated fresh for each conversion, so two runs of the same command
 on the same source produce files that differ in that one line. Byte-compare
@@ -449,10 +457,11 @@ the pieces appear.
 
 ### The reader sits after the precision block
 
-The emitted order is: manifest, precision block, the `hzToX` / `stAudioTex`
-block, then `main()`. GLSL needs the functions declared before the body calls
-them, and the precision statement before any `const float`, so the reader is
-inserted after the `#ifdef GL_ES` block and before `main()`.
+The emitted order is: manifest, provenance comment, precision block, the
+`hzToX` / `stAudioTex` block, then `main()`. GLSL needs the functions
+declared before the body calls them, and the precision statement before any
+`const float`, so the reader is inserted after the `#ifdef GL_ES` block and
+before `main()`.
 
 `hzToX` is the FFT axis the reader ships. It has three constants. The
 constants are `FFT_MIN_HZ`, `FFT_MAX_HZ` and `FFT_LOG`. It has a function

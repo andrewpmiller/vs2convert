@@ -136,6 +136,37 @@ with `isf-feedback-buffer`; there is no partial flattening. Persistent
 full-resolution TARGET passes and non-persistent full-resolution
 intermediates still decline.
 
+## Source credits and provenance
+
+The converter credits the source, never itself. The manifest `author` holds
+the source's declared credit, or `""` when the source declares none. The
+converter's name appears only in the provenance comment after the manifest.
+
+- **ISF.** `AUTHOR` (when present) or `CREDIT` becomes the manifest `author`;
+  `URL` becomes `url`; `LICENSE` is kept. The ISF header is stripped from the
+  body, so these values also become provenance comment lines:
+  `// Source author: ...` when `AUTHOR` and `CREDIT` both exist and differ,
+  `// Source credit: ...`, `// Source license: ...` when declared, and
+  `// Converted to VS 2 with vs2convert.`
+- **Shadertoy, PlainGLSL and GLSLSandbox.** Metadata accepts optional
+  `author`, `credit`, `license` and `url` keys. `author` (or `credit` when
+  `author` is absent) becomes the manifest `author`; `url` becomes `url`;
+  the credit and license are written into the provenance comment. Supply
+  them with `--meta`, a sidecar, or the inline block. See [Shadertoy
+  sources](shadertoy.md#the-sidecar).
+- **No declared credit.** The manifest `author` is empty (`""`) and the
+  provenance comment still names the converting tool. The converter never
+  fills `author` with its own name. The validator rejects a manifest whose
+  `author` is a converter/tool name.
+
+Conversions from older versions may carry `"author": "VS-2 Convert"`; that
+names the converter, not the source. Reconvert them with this release (or
+replace `author` with the source credit or `""` and add the provenance
+comment) to restore the source credit and license. See [The
+manifest](conversion-rules.md#the-manifest) for the exact comment lines, and
+[Troubleshooting](troubleshooting.md#the-source-credit-is-missing-blank-or-wrong)
+if the manifest author is blank or wrong.
+
 ## The 18 gates
 
 There are 18 gates. Nine cannot be overridden by `--force` at all. The
@@ -276,22 +307,23 @@ shader reacts to sound. Your eyes in VS 2 still judge both.
 
 ## Measured coverage
 
-The measurement uses candidate `959787b`. That commit is the frozen
-pre-release commit these docs used. The development corpus has 56
-discovered sources. The corpus has 48 sources. It has 41 ISF sources and
-7 GLSLSandbox sources. Eight test fixtures bring the total to 56. Two
-sweeps disagreed on the split. One sweep found 45 converted and 11
-declined. The other sweep found 45 converted and 13 declined. The census
-settles the split at **45 converted, 11 declined, 0 errors** over the 56
-sources. The 48 corpus sources alone have 38 conversions and 10 declines.
-The 11th decline is a fixture. It is not a corpus source.
+The measurement uses the release-candidate converter tree at commit
+`79d47ee` on branch `scalar-buffer-flattening/06-batch` (the package-docs
+commit on top changes only documentation). The development corpus has 56
+discovered sources. The corpus has 48 sources: 41 ISF sources and 7
+GLSLSandbox sources. Eight test fixtures bring the total to 56. The census
+says **45 converted, 11 declined, 0 errors** over the 56 sources. The 48
+corpus sources alone have 38 conversions and 10 declines. The 11th decline
+is a fixture. It is not a corpus source.
 
-Run the commands from the development repo root. The first command counts
-the sources. The second command runs the census. The census uses the
-full API. It covers suitability, convert and validate. It does not
-render. An `internal-error` report counts as an error:
+Run the commands from the development repo root. The first pins the
+converter commit. The second counts the sources. The third runs the census.
+The census uses the full API. It covers suitability, convert and validate.
+It does not render. An `internal-error` report counts as an error:
 
 ```sh
+$ git -C ../vs2convert rev-parse 79d47ee
+79d47ee517ad9c776ed624ba689e80c8e0a28fa5
 $ ../vs2convert/.venv/bin/python vs2_convert/tests/count_corpus.py
 corpus 48 = 41 ISF + 7 GLSLSandbox (+ 8 fixtures, 56 discovered)
 $ ../vs2convert/.venv/bin/python - <<'PY'

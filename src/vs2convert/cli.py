@@ -42,7 +42,8 @@ def main():
 
 Pass metadata:
   --meta FILE                     explicit JSON file
-  <stem>.stmeta.json beside the source (or a lone *.stmeta.json in its dir)
+  <stem>.stmeta.json or <full-filename>.stmeta.json beside the source (or a
+  lone *.stmeta.json in its dir)
   an inline /*{...}*/ JSON block (the first comment block in the source)
   Precedence: --meta, then sidecar, then inline. Shadertoy, PlainGLSL
   and GLSLSandbox sources consult it; ISF ignores it.
@@ -65,11 +66,12 @@ Examples:
     parser.add_argument("--force", action="store_true",
                         help="Convert past a capability gate (not past HLSL)")
     parser.add_argument("--meta", metavar="FILE",
-                        help="Shadertoy pass/channel metadata JSON")
+                        help="Pass/channel metadata JSON (Shadertoy, "
+                             "PlainGLSL, GLSLSandbox)")
     parser.add_argument("--strict", action="store_true",
                         help="Exit 5 if the conversion is only UNVERIFIED")
     parser.add_argument("-v", "--verbose", action="store_true",
-                        help="Show every step and the full text of each note")
+                        help="Show progress steps and full UNVERIFIED detail")
     parser.add_argument("--version", action="version",
                         version="%(prog)s " + __version__)
     args = parser.parse_args()
